@@ -1,0 +1,5 @@
+{
+  "default_effort": "high",
+  "defaults": {"codex": "astra", "claude": "opus", "antigravity": "neon"},
+  "families": {"astra": "codex", "sol": "codex", "opus": "claude", "fable": "claude", "neon": "antigravity"}
+}
