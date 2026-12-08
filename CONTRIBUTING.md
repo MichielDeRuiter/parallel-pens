@@ -1,0 +1,13 @@
+# Contributing
+
+Open an issue with a small reproduction, expected behavior, host and peer CLI versions, and what you observed. For a larger change, describe the use case first so others can discuss the approach. Use synthetic examples for source packets and model receipts.
+
+Fork this repository, make a branch and open a pull request against `main`. Include the code, documentation and any regression test for the behavior you changed. From the repository root run:
+
+```sh
+python3 -B -m unittest discover -s tests
+```
+
+The suite uses local fixtures and runs on pull requests. For changes to a CLI adapter, also report which live host → reviewer route you exercised, which model you requested, and which ID the CLI returned. Live reviews use the contributor's own account.
+
+Keep shared behavior in `skills/cross-model/` and host-specific invocation in the runner's adapters. Preserve independent first drafts and keep runnable verification evidence distinct from model scores. Contributions are distributed under the repository's MIT license.

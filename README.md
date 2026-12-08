@@ -1,0 +1,57 @@
+# Cross-Model Review
+
+Ask for an independent plan or a second opinion from the coding assistants you already use. Type `*plan` or `*review` in Codex, Claude Code, or Antigravity. Your current assistant writes down its view, asks the selected peers separately through their CLIs, and tells you what their input changed and why.
+
+Public beta, tested on macOS. The workflow and model preferences live in this repository. Each host uses the same [Agent Skill](skills/cross-model/SKILL.md). You can change providers, review with just one peer, or use the instructions independently of a plugin marketplace.
+
+## Try one review
+
+For a first run, use Claude Code as your host and Codex as the reviewer. You'll need Git, Python 3.10+ and signed-in installations of both CLIs (`claude` and `codex`). For Antigravity, use its signed-in `agy` CLI. The account must have access to the requested reviewer model. With both CLIs ready, installation needs no Python packages.
+
+```sh
+git clone https://github.com/MichielDeRuiter/cross-model-review.git
+cd cross-model-review
+python3 install.py claude
+```
+
+Start a **fresh Claude Code chat**, in any project. Send this first:
+
+> My proposed archive policy is to delete each local file as soon as its upload starts. Review the policy for data loss. What happens if the upload fails?
+
+Then send the following as a message on its own:
+
+```text
+*review codex
+```
+
+Look for an actual Codex response and the host's explanation of what changed. A useful finding for this example is that deletion should follow confirmation of a successful, complete upload. The host reports unavailable reviewers and any partial result. One named reviewer costs one external model call for a successful plain review.
+
+To activate the same shortcuts in all three hosts, run `python3 install.py codex claude antigravity`. The installer links the skill into the selected hosts and appends a small marked dispatch rule to their personal instructions. It also creates the shared path `~/.agents/skills/cross-model`. Keep this checkout in place. To update, run `git pull --ff-only` in the checkout and start a new chat.
+
+## Commands
+
+| Whole message | What you get |
+| --- | --- |
+| `*plan` | Independent plans from the host and the other two tools, followed by the host's combined plan. |
+| `*review` | Independent findings on the work under discussion and the evidence behind the host's conclusions. |
+| `*review codex` | One external reviewer. Choose a tool other than the current host. |
+| `*plan table` | A rubric frozen before drafting. Reviewers rank anonymous plans, then score the originals and the synthesis together. |
+| `*review table` | Scores for the current work, followed by a separate blind comparison of proposed fixes. |
+| `*review discuss` | One additional discussion round when a disagreement could change the decision. |
+| `*plan auto` | Public benchmark evidence informs the choice of available models. |
+
+You can combine selectors and flags, for example `*review codex xhigh table` from Claude Code. The [skill](skills/cross-model/SKILL.md) lists valid forms and the [model preferences](skills/cross-model/models.json) define default families. With two available peers, a plain run requests two external calls. A completed table requests six before retries or optional discussion.
+
+## What goes to the reviewers
+
+For prose, the host sends the question and scoped artifact. For code, it prepares the chosen diff and relevant source, including unchanged files selected to explain behavior. Codex reads a disposable copy. The other peers receive the scoped text. Review the scope before using a private project. The runner screens for common credential patterns and excluded paths. Each selected CLI uses your account and its provider's data and billing settings. A private temporary directory holds drafts and receipts until the host finishes the run.
+
+## Evidence and contributions
+
+All three tools have hosted independent reviews on macOS. In a separate eight-bug experiment, Luna retries and a mixed-model workflow each fixed seven bugs under hidden tests. The [results and costs](docs/experiments.md) explain the shared failure and the limits of that experiment.
+
+Bug reports, adapters, portability fixes and reproducible experiments are welcome. See [Contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).
+
+## Uninstall
+
+In the selected hosts' rule files, remove the block between `<!-- cross-model-review -->` and `<!-- /cross-model-review -->`. The standard files are `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` and `~/.gemini/config/AGENTS.md`. Remove only this checkout's `cross-model` symlinks in the matching skills directories. Keep the shared `~/.agents/skills/cross-model` link while any host still uses the skill. Start fresh chats after removal.
