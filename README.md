@@ -1,4 +1,9 @@
-# Cross-Model Review
+# Parallel Pens
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/parallel-pens-dark.png">
+  <img src="docs/brand/parallel-pens.png" width="128" height="128" alt="Two fountain pens drawing parallel lines">
+</picture>
 
 Ask for an independent plan or a second opinion from the coding assistants you already use. Type `*plan` or `*review` in Codex, Claude Code, or Antigravity. Your current assistant writes down its view, asks the selected peers separately through their CLIs, and tells you what their input changed and why.
 
@@ -9,8 +14,8 @@ Public beta, tested on macOS. The workflow and model preferences live in this re
 For a first run, use Claude Code as your host and Codex as the reviewer. You'll need Git, Python 3.10+ and signed-in installations of both CLIs (`claude` and `codex`). For Antigravity, use its signed-in `agy` CLI. The account must have access to the requested reviewer model. With both CLIs ready, installation needs no Python packages.
 
 ```sh
-git clone https://github.com/MichielDeRuiter/cross-model-review.git
-cd cross-model-review
+git clone https://github.com/MichielDeRuiter/parallel-pens.git
+cd parallel-pens
 python3 install.py claude
 ```
 
