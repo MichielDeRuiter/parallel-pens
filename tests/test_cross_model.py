@@ -361,6 +361,7 @@ class WorkflowTests(unittest.TestCase):
             [{**check, "covers": "path /Users/example"}],
             [{**check, "covers": "TOKEN=value"}],
             [{**check, "covers": "var = value"}],
+            [{**check, "covers": "x=I/O=y"}],
             [{**check, "covers": "at ~/private"}],
             [{**check, "covers": "in ../secret"}],
             [{**check, "covers": "src/private/file"}],

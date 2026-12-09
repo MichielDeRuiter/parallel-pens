@@ -822,7 +822,7 @@ def validate_checks(checks):
             and 0 < len(covers) <= 240
             and covers.strip()
             and covers.isprintable()
-            and not CHECK_PATH_OR_ASSIGNMENT.search(CHECK_COMPOUND.sub("", covers)),
+            and not CHECK_PATH_OR_ASSIGNMENT.search(CHECK_COMPOUND.sub(" ", covers)),
             "Summarize the behavior in one short line without paths or assignments",
         )
 
