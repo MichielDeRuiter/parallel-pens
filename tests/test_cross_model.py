@@ -404,6 +404,25 @@ class WorkflowTests(unittest.TestCase):
         review.screen_material('api_key = os.environ.get("SERVICE_TOKEN")')
         review.screen_material("secret: Optional[Token]")
 
+    def test_authentication_prose_and_short_authorization_headers(self):
+        for phrase in (
+            "Bearer authentication.",
+            "Use bearer authorization for uploads",
+            "Bearer verification",
+            "Bearer authentication",
+        ):
+            review.screen_material(phrase)
+        for value in (
+            "Authorization: Basic " + "a" * 8,
+            "Authorization: Bearer " + "a" * 8,
+            "Bearer " + "x" * 24,
+            "Bearer " + "xy.z" * 5,
+            "Bearer " + "1" * 12,
+            "Bearer " + "fixture-" + "x" * 15,
+        ):
+            with self.assertRaisesRegex(ValueError, "credential"):
+                review.screen_material(value)
+
     def test_raw_credentials_blocked_before_sharing(self):
         quoted = json.dumps({"api_key": "fixture-" + "x" * 20})
         for fields in (

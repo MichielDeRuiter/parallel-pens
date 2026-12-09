@@ -36,7 +36,11 @@ CHECK_CREDENTIAL = re.compile(
     re.I,
 )
 SECRET = re.compile(
-    r"""\bbearer[ \t]+[a-z0-9._~+/-]{12,}|\bauthorization["']?\s*:\s*["']?basic\s+\S+|"""
+    # Explicit headers are sensitive even with short values. For bare Bearer
+    # text distinguish likely tokens from ordinary prose and final punctuation.
+    r"""\bauthorization["']?\s*:\s*["']?(?:basic|bearer)[ \t]+[a-z0-9._~+/-]+|"""
+    r"\bbearer[ \t]+(?=[a-z0-9._~+/-]{11,}[a-z0-9_~+/-])"
+    r"(?:[a-z]{20}|[a-z]*[0-9_~+/-]|[a-z]*\.[a-z0-9])|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|(?:gh[pousr]_|sk-(?:proj-)?)[\w-]{20,}|(?:password|secret|api[_-]?key|access[_-]?token)[\"']?\s*[:=]\s*[\"'][^\"'\s]{12,}",
     re.I,
 )
