@@ -285,6 +285,37 @@ class WorkflowTests(unittest.TestCase):
                 self.run_for("*review", artifact="clock", checks=bad)
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_check_credentials_blocked_before_creating_or_resuming_a_run(self):
+        check = {"name": "test_clock", "result": "pass", "covers": "Clock offsets"}
+        token = "fixture-" + "x" * 20
+        for field, value in (
+            ("name", "access_token:" + token),
+            ("covers", "access_token: " + token),
+            ("covers", "Authorization: Bearer " + token),
+            ("covers", "Bearer " + token),
+            ("covers", "api-key: " + token),
+        ):
+            with self.subTest(field=field, label=value[:5]):
+                bad = [{**check, field: value}]
+                with self.assertRaisesRegex(ValueError, "credential"):
+                    self.run_for("*review", artifact="clock", checks=bad)
+                self.assertEqual(list(self.root.iterdir()), [])
+                run = self.run_for("*review", artifact="clock")
+                path = Path(run) / "state.json"
+                saved = review.load(path)
+                saved["evidence"]["checks"] = bad
+                path.write_text(json.dumps(saved))
+                with patch.object(review, "answer") as ask:
+                    with self.assertRaisesRegex(ValueError, "credential"):
+                        review.stage("first", run, {"host_draft": "clock"})
+                    ask.assert_not_called()
+                review.stage("finish", run, {})
+
+        with self.assertRaisesRegex(ValueError, "credential"):
+            self.run_for("*review", artifact="Authorization: Bearer " + token)
+        review.screen_material('api_key = os.environ.get("SERVICE_TOKEN")')
+        review.screen_material("secret: Optional[Token]")
+
     def test_raw_credentials_blocked_before_sharing(self):
         quoted = json.dumps({"api_key": "fixture-" + "x" * 20})
         for fields in (

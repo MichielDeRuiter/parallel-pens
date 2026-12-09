@@ -57,7 +57,7 @@ These checks use the existing calls. A material disagreement with `discuss` adds
 
 ## What goes to the reviewers
 
-For prose, the host sends the question and scoped artifact. For code, it prepares the chosen diff and relevant source, including unchanged files selected to explain behavior. Codex reads a disposable copy. The other peers receive the scoped text. Review the scope before using a private project. The runner screens for common credential patterns and excluded paths. Each selected CLI uses your account and its provider's data and billing settings. A private temporary directory holds drafts and receipts until the host finishes the run.
+For prose, the host sends the question and scoped artifact. For code, it prepares the chosen diff and relevant source, including unchanged files selected to explain behavior. Codex reads a disposable copy. The other peers receive the scoped text. Review the scope before using a private project. The runner screens for common credential patterns and excluded paths. It checks test summaries for sensitive fields and screens saved evidence again before retries. Keep sensitive data out of summaries. Each selected CLI uses your account and its provider's data and billing settings. A private temporary directory holds drafts and receipts until the host finishes the run.
 
 ## Evidence and contributions
 

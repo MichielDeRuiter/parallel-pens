@@ -31,7 +31,12 @@ PROFILE = [
     "permissions.peer.network.enabled=false",
 ]
 LIMIT = 240_000
+CHECK_CREDENTIAL = re.compile(
+    r"""(?:password|passwd|secret|api[_-]?key|token|authorization|bearer)["']?\s*[:=]\s*[^:\s]""",
+    re.I,
+)
 SECRET = re.compile(
+    r"""\bbearer[ \t]+[a-z0-9._~+/-]{12,}|\bauthorization["']?\s*:\s*["']?basic\s+\S+|"""
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|(?:gh[pousr]_|sk-(?:proj-)?)[\w-]{20,}|(?:password|secret|api[_-]?key|access[_-]?token)[\"']?\s*[:=]\s*[\"'][^\"'\s]{12,}",
     re.I,
 )
@@ -788,6 +793,12 @@ def validate_checks(checks):
             "Each check needs only name, result and covers",
         )
         name, covers = check["name"], check["covers"]
+        for value in (name, covers):
+            if isinstance(value, str):
+                require(
+                    not CHECK_CREDENTIAL.search(value),
+                    "Possible credential in check summary",
+                )
         require(
             isinstance(name, str) and re.fullmatch(r"[\w][\w.:-]{0,95}", name),
             "Use a short test name without a path",
@@ -991,6 +1002,10 @@ def run_stage(action, run, data, state):
             checkpoint.unlink()
         run.rmdir()
         return {"closed": True}
+    # Recheck saved packets under the current privacy rules before a retry.
+    if "checks" in evidence:
+        validate_checks(evidence["checks"])
+    screen_material(evidence)
     mode = state["mode"]
     if "table" in flags:
         require(
