@@ -762,6 +762,47 @@ def load(path):
     return json.loads(path.read_text())
 
 
+def draft_guidance(mode):
+    focus = (
+        "Give a concrete acceptance case with the expected outcome."
+        if mode == "plan"
+        else "For material findings give severity, a source location or requirement, "
+        "and evidence. Label hypotheses. Say when you find no material issue."
+    )
+    return (
+        "Check assumptions, clarity, fit with the supplied context and feasibility. "
+        "Report only what affects the decision. " + focus + " "
+        "For code, compare each required behavior with what the tests actually assert. "
+        "A pass covers only the exercised behavior. Identify the most important gap "
+        "if any, a focused check for it and working behavior to preserve. "
+        "Distinguish proposed checks from observed results."
+    )
+
+
+def validate_checks(checks):
+    """Accept compact host observations, never arbitrary log fields."""
+    require(isinstance(checks, list) and len(checks) <= 5, "Supply up to five checks")
+    for check in checks:
+        require(
+            isinstance(check, dict) and set(check) == {"name", "result", "covers"},
+            "Each check needs only name, result and covers",
+        )
+        name, covers = check["name"], check["covers"]
+        require(
+            isinstance(name, str) and re.fullmatch(r"[\w][\w.:-]{0,95}", name),
+            "Use a short test name without a path",
+        )
+        require(check["result"] in ("pass", "fail"), "Use pass or fail for a run check")
+        require(
+            isinstance(covers, str)
+            and 0 < len(covers) <= 240
+            and covers.strip()
+            and covers.isprintable()
+            and not any(c in covers for c in "/\\="),
+            "Summarize the behavior in one short line without paths or assignments",
+        )
+
+
 def prepare(host, shortcut, data):
     mode, peers, flags = parse(host, shortcut)
     brief = data.get("brief")
@@ -770,6 +811,9 @@ def prepare(host, shortcut, data):
         "Supply the shared neutral question and task goal",
     )
     evidence = {"brief": brief}
+    if "checks" in data:
+        validate_checks(data["checks"])
+        evidence["checks"] = data["checks"]
     if "table" in flags:
         evidence["rubric"] = weights(data.get("rubric"))
     if "artifact" in data:
@@ -838,6 +882,7 @@ def prepare(host, shortcut, data):
         "peers": peers,
         "packet_sha256": digest(dump(evidence)),
         "material": evidence,
+        "guidance": draft_guidance(mode),
     }
 
 
@@ -987,6 +1032,7 @@ def run_stage(action, run, data, state):
             if mode == "plan"
             else "Review the supplied work against its goal. Lead with findings and supporting evidence."
         )
+        prompt += " " + draft_guidance(mode)
         if rubric:
             prompt += (
                 ' Return ONLY JSON with "findings" (string), "scores" (each criterion, '
@@ -1054,8 +1100,9 @@ def run_stage(action, run, data, state):
             available,
             evidence,
             [
-                "Independently evaluate this disputed claim. Give evidence or a test: "
-                + claim
+                "Independently evaluate this disputed claim. Cite the evidence and "
+                "what it establishes. If unresolved, propose a distinguishing check "
+                "and the expected outcome for each position. Claim: " + claim
             ]
             * len(available),
             run=run,

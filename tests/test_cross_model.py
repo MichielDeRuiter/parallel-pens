@@ -221,6 +221,70 @@ class WorkflowTests(unittest.TestCase):
                     review.stage(phase, run, {})
             self.assertEqual(len(seen), 2)
 
+    def test_same_questions_and_observations_with_partial_or_single_peer(self):
+        checks = [{"name": "test_offsets", "result": "pass", "covers": "Local offsets"}]
+        for mode in ("plan", "review"):
+            prompts = []
+            for selector, missing in (("", False), (" codex", False), ("", True)):
+                with self.subTest(mode=mode, selector=selector, missing=missing):
+                    prepared = review.prepare(
+                        "antigravity",
+                        f"*{mode}{selector}",
+                        {
+                            "brief": "Honor local offsets and UTC conversion.",
+                            "artifact": "Clock change",
+                            "checks": checks,
+                        },
+                    )
+                    run = prepared["run"]
+
+                    def reply(peer, evidence, instruction):
+                        self.assertEqual(evidence["checks"], checks)
+                        self.assertIn(prepared["guidance"], instruction)
+                        self.assertNotIn("private host conclusion", instruction)
+                        prompts.append(instruction)
+                        if missing and peer["tool"] == "claude":
+                            return {**peer, "error": "timeout"}
+                        return {
+                            **peer,
+                            "answer": "Check UTC conversion at the boundary.",
+                        }
+
+                    with patch.object(review, "answer", side_effect=reply) as ask:
+                        result = review.stage(
+                            "first", run, {"host_draft": "private host conclusion"}
+                        )
+                        self.assertEqual(ask.call_count, 1 if selector else 2)
+                    self.assertEqual(result["packet_sha256"], prepared["packet_sha256"])
+                    self.assertEqual(
+                        sum("error" in p for p in result["peers"]), int(missing)
+                    )
+                    review.stage("finish", run, {})
+            self.assertEqual(len(set(prompts)), 1)
+            self.assertIn("tests actually assert", prompts[0])
+            self.assertIn(
+                "acceptance case" if mode == "plan" else "severity", prompts[0]
+            )
+
+    def test_check_summaries_reject_logs_paths_and_secrets_before_dispatch(self):
+        check = {"name": "test_offsets", "result": "fail", "covers": "UTC conversion"}
+        for bad in (
+            None,
+            [None],
+            [check] * 6,
+            [{**check, "log": "raw"}],
+            [{**check, "result": "suggested"}],
+            [{**check, "name": "/tmp/tests"}],
+            [{**check, "covers": "first line\nraw output"}],
+            [{**check, "covers": "path /Users/example"}],
+            [{**check, "covers": "TOKEN=value"}],
+            [{**check, "covers": "ghp_" + "x" * 30}],
+            [{**check, "covers": "x" * 241}],
+        ):
+            with self.subTest(checks=bad), self.assertRaises(ValueError):
+                self.run_for("*review", artifact="clock", checks=bad)
+        self.assertEqual(list(self.root.iterdir()), [])
+
     def test_raw_credentials_blocked_before_sharing(self):
         quoted = json.dumps({"api_key": "fixture-" + "x" * 20})
         for fields in (
@@ -253,10 +317,14 @@ class WorkflowTests(unittest.TestCase):
 
     def test_both_tables_rank_then_rescore_the_frozen_plans(self):
         rubric = {"scope": 75, "cost": 25}
+        checks = [{"name": "test_lookup", "result": "fail", "covers": "Empty key"}]
         for mode in ("plan", "review"):
             with self.subTest(mode=mode):
                 run = self.run_for(
-                    f"*{mode} table discuss", artifact="frozen work", rubric=rubric
+                    f"*{mode} table discuss",
+                    artifact="frozen work",
+                    rubric=rubric,
+                    checks=checks,
                 )
                 plans = {
                     "antigravity": "verify callers",
@@ -270,6 +338,7 @@ class WorkflowTests(unittest.TestCase):
                     name = peer["family"]
                     calls.append(name)
                     self.assertEqual(evidence["artifact"], "frozen work")
+                    self.assertEqual(evidence["checks"], checks)
                     model = name + "-fixture"
                     if " Plans: " not in instruction:
                         self.assertNotIn(
