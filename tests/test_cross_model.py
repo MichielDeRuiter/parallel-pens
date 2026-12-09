@@ -266,6 +266,31 @@ class WorkflowTests(unittest.TestCase):
                 "acceptance case" if mode == "plan" else "severity", prompts[0]
             )
 
+    def test_parameterized_checks_and_comparisons_reach_reviewers(self):
+        checks = [
+            {
+                "name": "Clock::test_offsets[fold-1]",
+                "result": "pass",
+                "covers": "Read/write and pass/fail for binary I/O.",
+            },
+            {
+                "name": "test_rate[5, 7]",
+                "result": "fail",
+                "covers": "n == 0, x != 0, rate >= 15 and y <= 7",
+            },
+        ]
+        run = self.run_for("*review codex", artifact="clock", checks=checks)
+        with (
+            patch.object(review, "resolve", return_value="fixture"),
+            patch.object(
+                review, "invoke", return_value=("checked", "fixture")
+            ) as invoke,
+        ):
+            review.stage("first", run, {"host_draft": "clock"})
+            prompt = invoke.call_args.args[2]
+            packet = json.loads(prompt.split("\nFROZEN MATERIAL\n")[1])
+            self.assertEqual(packet["checks"], checks)
+
     def test_check_summaries_reject_logs_paths_and_secrets_before_dispatch(self):
         check = {"name": "test_offsets", "result": "fail", "covers": "UTC conversion"}
         for bad in (
@@ -278,6 +303,12 @@ class WorkflowTests(unittest.TestCase):
             [{**check, "covers": "first line\nraw output"}],
             [{**check, "covers": "path /Users/example"}],
             [{**check, "covers": "TOKEN=value"}],
+            [{**check, "covers": "var = value"}],
+            [{**check, "covers": "at ~/private"}],
+            [{**check, "covers": "in ../secret"}],
+            [{**check, "covers": "src/private/file"}],
+            [{**check, "covers": "src/private.py"}],
+            [{**check, "covers": r"C:\Users\example"}],
             [{**check, "covers": "ghp_" + "x" * 30}],
             [{**check, "covers": "x" * 241}],
         ):

@@ -784,6 +784,12 @@ def draft_guidance(mode):
     )
 
 
+# Allow comparisons and ordinary terms like I/O or pass/fail in a summary.
+CHECK_PATH_OR_ASSIGNMENT = re.compile(
+    r"\\|(?<!\w)/|/(?!\w)|\w+/\w+(?:/|\.\w)|(?<![!<>=])=(?!=)"
+)
+
+
 def validate_checks(checks):
     """Accept compact host observations, never arbitrary log fields."""
     require(isinstance(checks, list) and len(checks) <= 5, "Supply up to five checks")
@@ -800,7 +806,7 @@ def validate_checks(checks):
                     "Possible credential in check summary",
                 )
         require(
-            isinstance(name, str) and re.fullmatch(r"[\w][\w.:-]{0,95}", name),
+            isinstance(name, str) and re.fullmatch(r"\w[\w.:\[\], -]{0,95}", name),
             "Use a short test name without a path",
         )
         require(check["result"] in ("pass", "fail"), "Use pass or fail for a run check")
@@ -809,7 +815,7 @@ def validate_checks(checks):
             and 0 < len(covers) <= 240
             and covers.strip()
             and covers.isprintable()
-            and not any(c in covers for c in "/\\="),
+            and not CHECK_PATH_OR_ASSIGNMENT.search(covers),
             "Summarize the behavior in one short line without paths or assignments",
         )
 
