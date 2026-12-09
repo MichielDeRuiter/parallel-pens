@@ -820,6 +820,24 @@ def validate_checks(checks):
         )
 
 
+def first_prompt(mode, guidance, table):
+    prompt = (
+        "Propose a concrete plan. Omit author, model, provider and role labels from your draft."
+        if mode == "plan"
+        else "Review the supplied work against its goal. Lead with findings and supporting evidence."
+    )
+    if guidance:
+        prompt += " " + guidance
+    if mode == "review" and table:
+        prompt += (
+            ' Return ONLY JSON with "findings" (string), "scores" (each criterion, '
+            '0 to 100 for the current work), and "plan" (your own concrete remediation '
+            "plan as a self-contained string, without bylines or ratings). Put rationale "
+            "in findings. Return only the proposed steps in plan and respect the requested length."
+        )
+    return prompt
+
+
 def prepare(host, shortcut, data):
     mode, peers, flags = parse(host, shortcut)
     brief = data.get("brief")
@@ -889,17 +907,25 @@ def prepare(host, shortcut, data):
                 )
                 continue
             peer.update(family=family, selection=choice["evidence"])
+    guidance = draft_guidance(mode)
     run = Path(tempfile.mkdtemp(prefix="chat-shortcuts-", dir=BASE))
     exclusive(
         run / "state.json",
-        dict(mode=mode, peers=peers, flags=flags, host=host, evidence=evidence),
+        dict(
+            mode=mode,
+            peers=peers,
+            flags=flags,
+            host=host,
+            evidence=evidence,
+            first_prompt=first_prompt(mode, guidance, "table" in flags),
+        ),
     )
     return {
         "run": str(run),
         "peers": peers,
         "packet_sha256": digest(dump(evidence)),
         "material": evidence,
-        "guidance": draft_guidance(mode),
+        "guidance": guidance,
     }
 
 
@@ -1048,19 +1074,11 @@ def run_stage(action, run, data, state):
                 for p in previous["peers"]
             ):
                 return previous
-        prompt = (
-            "Propose a concrete plan. Omit author, model, provider and role labels from your draft."
-            if mode == "plan"
-            else "Review the supplied work against its goal. Lead with findings and supporting evidence."
-        )
-        prompt += " " + draft_guidance(mode)
-        if rubric:
-            prompt += (
-                ' Return ONLY JSON with "findings" (string), "scores" (each criterion, '
-                '0 to 100 for the current work), and "plan" (your own concrete remediation '
-                "plan as a self-contained string, without bylines or ratings). Put rationale "
-                "in findings. Return only the proposed steps in plan and respect the requested length."
-            )
+        prompt = state.get("first_prompt")
+        if prompt is None:
+            # Runs from the previous public version predate the shared questions.
+            prompt = first_prompt(mode, "", "table" in flags)
+        screen_material(prompt)
 
         # Older partial runs may have only the stage result on disk.
         for index, reply in enumerate(previous_peers):

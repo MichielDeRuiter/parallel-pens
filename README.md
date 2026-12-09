@@ -49,7 +49,7 @@ You can combine selectors and flags, for example `*review codex xhigh table` fro
 
 ## How the review uses evidence
 
-Every author checks the same assumptions, clarity, fit with the project and feasibility. A plan includes an acceptance case. A review ties consequential findings to a requirement or source location, describes severity and flags hypotheses. Each reviewer considers what the tests actually exercise, even when only one reviewer is available.
+Every author checks the same assumptions, clarity, fit with the project and feasibility. The runner saves the first-round questions at preparation so a retry after an update uses the original questions. A plan includes an acceptance case. A review ties consequential findings to a requirement or source location, describes severity and flags hypotheses. Each reviewer considers what the tests actually exercise, even when only one reviewer is available.
 
 For code reviews the host can share up to five short test summaries with the initial question. Each names a check, its observed pass or fail result and the behavior it covers. The host keeps commands and raw logs local. For example, a passing local-offset test leaves UTC conversion open. The host can check that path locally, report what happened and identify any remaining uncertainty. When a fix is requested, the host reruns the focused check and the original tests after the change.
 

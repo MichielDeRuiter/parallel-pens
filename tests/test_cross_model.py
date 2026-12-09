@@ -266,6 +266,47 @@ class WorkflowTests(unittest.TestCase):
                 "acceptance case" if mode == "plan" else "severity", prompts[0]
             )
 
+    def test_first_prompt_is_frozen_before_drafting_and_reused_on_retry(self):
+        for mode in ("plan", "review"):
+            with self.subTest(mode=mode):
+                with patch.object(
+                    review, "draft_guidance", return_value="Frozen questions"
+                ):
+                    run = self.run_for(f"*{mode}", artifact="clock")
+                calls = []
+
+                def reply(peer, evidence, instruction):
+                    calls.append(instruction)
+                    if peer["tool"] == "claude" and len(calls) <= 2:
+                        return {**peer, "error": "timeout"}
+                    return {**peer, "answer": "clock"}
+
+                host = {"host_draft": "original"}
+                with patch.object(review, "answer", side_effect=reply):
+                    first = review.stage("first", run, host)
+                    with patch.object(
+                        review, "first_prompt", return_value="Changed questions"
+                    ):
+                        retried = review.stage("first", run, host)
+                self.assertEqual(first["packet_sha256"], retried["packet_sha256"])
+                self.assertEqual(len(calls), 3)
+                self.assertEqual(len(set(calls)), 1)
+                self.assertIn("Frozen questions", calls[0])
+                self.assertTrue(all("answer" in peer for peer in retried["peers"]))
+
+    def test_legacy_run_keeps_the_original_questions_on_retry(self):
+        run = self.run_for("*plan")
+        path = Path(run) / "state.json"
+        state = review.load(path)
+        state.pop("first_prompt", None)
+        path.write_text(json.dumps(state))
+        original = "Propose a concrete plan. Omit author, model, provider and role labels from your draft."
+        with patch.object(review, "answer", return_value={"answer": "ok"}) as ask:
+            review.stage("first", run, {"host_draft": "old"})
+            self.assertEqual(
+                [call.args[2] for call in ask.call_args_list], [original, original]
+            )
+
     def test_parameterized_checks_and_comparisons_reach_reviewers(self):
         checks = [
             {
