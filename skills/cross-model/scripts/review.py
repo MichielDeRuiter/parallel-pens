@@ -126,9 +126,10 @@ def parse(host, shortcut):
     )
 
 
-def git(root, *args):
+def git(root, *args, data=None):
     return subprocess.run(
         ["git", *args],
+        input=data,
         cwd=root,
         check=True,
         stdout=subprocess.PIPE,
@@ -136,7 +137,7 @@ def git(root, *args):
     ).stdout
 
 
-def inspect_path(root, name):
+def inspect_path(root, name, *, check_ignore=True):
     path = Path(name)
     require(
         path.parts
@@ -175,11 +176,72 @@ def inspect_path(root, name):
         dest.resolve() == dest and (not dest.exists() or dest.is_file()),
         "Symlink or non-file: " + name,
     )
-    ignored = subprocess.run(
-        ["git", "check-ignore", "--no-index", "-q", "--", name], cwd=root
-    )
-    require(ignored.returncode == 1, "Ignored path or Git error: " + name)
+    if check_ignore:
+        require(not ignored_paths(root, [name]), "Ignored path or Git error: " + name)
     return dest
+
+
+def ignored_paths(root, names):
+    if not names:
+        return set()
+    proc = subprocess.run(
+        ["git", "check-ignore", "--no-index", "-z", "--stdin"],
+        cwd=root,
+        input=b"".join(os.fsencode(n) + b"\0" for n in names),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    require(proc.returncode in (0, 1), "Cannot check ignored paths")
+    return {os.fsdecode(n) for n in proc.stdout.split(b"\0") if n}
+
+
+def baseline_files(root, base, names):
+    """Read literal Git paths and byte-counted objects in bounded batches."""
+    if not base:
+        for name in names:
+            yield name, (None, None)
+        return
+    for offset in range(0, len(names), 64):
+        group = names[offset : offset + 64]
+        tree = git(root, "--literal-pathspecs", "ls-tree", "-zl", base, "--", *group)
+        entries = {}
+        for entry in tree.split(b"\0"):
+            if not entry:
+                continue
+            header, name = entry.split(b"\t", 1)
+            name = os.fsdecode(name)
+            mode, kind, oid, size = header.split()
+            require(
+                name in group and mode in (b"100644", b"100755") and kind == b"blob",
+                "Unsupported baseline file: " + name,
+            )
+            require(0 <= int(size) <= LIMIT, "Baseline exceeds packet limit: " + name)
+            entries[name] = (mode.decode(), oid, int(size))
+        raw = (
+            git(
+                root,
+                "cat-file",
+                "--batch",
+                data=b"".join(oid + b"\n" for _, oid, _ in entries.values()),
+            )
+            if entries
+            else b""
+        )
+        pos = 0
+        decoded = {}
+        for name, (mode, oid, size) in entries.items():
+            end = raw.index(b"\n", pos)
+            require(
+                raw[pos:end].split() == [oid, b"blob", str(size).encode()],
+                "Unexpected Git blob header",
+            )
+            pos = end + 1
+            require(raw[pos + size : pos + size + 1] == b"\n", "Truncated Git blob")
+            decoded[name] = (mode, raw[pos : pos + size].decode())
+            pos += size + 1
+        require(pos == len(raw), "Unexpected Git blob data")
+        for name in group:
+            yield name, decoded.get(name, (None, None))
 
 
 def open_scoped(root, name):
@@ -246,11 +308,11 @@ def source_context(root, directories, explicit, base):
             if Path(name).suffix.lower() not in SOURCE_EXTENSIONS or name in explicit:
                 continue
             try:
-                inspect_path(root, name)
+                inspect_path(root, name, check_ignore=False)
             except ValueError:
                 continue
             names.append(name)
-    return sorted(set(names))
+    return sorted(set(names) - ignored_paths(root, sorted(set(names))))
 
 
 def source_packet(root, names, base, directories=()):
@@ -278,23 +340,10 @@ def source_packet(root, names, base, directories=()):
     names = names + source_context(root, directories, names, base)
     source, patches, total, versions = {}, [], 0, {}
     for name in names:
-        dest = inspect_path(root, name)
-        old = None
-        old_mode = None
-        if base:
-            tree = git(root, "--literal-pathspecs", "ls-tree", "-z", base, "--", name)
-            if tree:
-                mode, kind, oid = tree.split(b"\t", 1)[0].split()
-                old_mode = mode.decode()
-                require(
-                    mode in (b"100644", b"100755") and kind == b"blob",
-                    "Unsupported baseline file: " + name,
-                )
-                require(
-                    int(git(root, "cat-file", "-s", oid)) <= LIMIT,
-                    "Baseline exceeds packet limit: " + name,
-                )
-                old = git(root, "cat-file", "blob", oid).decode()
+        inspect_path(root, name, check_ignore=False)
+    require(not ignored_paths(root, names), "Ignored path in selected files")
+    # Stream in caller order without accumulating the entire baseline.
+    for name, (old_mode, old) in baseline_files(root, base, names):
         new = None
         new_mode = None
         try:
@@ -348,8 +397,9 @@ def source_packet(root, names, base, directories=()):
             total <= LIMIT,
             "Scope exceeds packet limit. Narrow it and disclose coverage.",
         )
+    require(not ignored_paths(root, names), "Ignored path in selected files")
     for name, before in versions.items():
-        dest = inspect_path(root, name)
+        dest = inspect_path(root, name, check_ignore=False)
         try:
             info = dest.stat()
             after = (info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
@@ -485,6 +535,39 @@ def agy_model(rows, peer):
     return max(matches)[1]
 
 
+def usage_metrics(tool, record):
+    """Normalize only reported numeric fields. Cache and reasoning are subsets."""
+    raw = record.get("usage")
+    raw = raw if isinstance(raw, dict) else {}
+    fields = {
+        "input_tokens": "input_tokens",
+        "output_tokens": "output_tokens",
+        "cache_read_tokens": {
+            "codex": "cached_input_tokens",
+            "claude": "cache_read_input_tokens",
+        }.get(tool, "cache_read_tokens"),
+        "cache_write_tokens": "cache_creation_input_tokens"
+        if tool == "claude"
+        else "cache_write_input_tokens",
+        "reasoning_tokens": "thinking_tokens"
+        if tool == "antigravity"
+        else "reasoning_output_tokens",
+    }
+    counts = {
+        key: raw[src]
+        for key, src in fields.items()
+        if type(raw.get(src)) is int and raw[src] >= 0
+    }
+    if tool == "claude" and "input_tokens" in counts:
+        counts["input_tokens"] += counts.get("cache_read_tokens", 0) + counts.get(
+            "cache_write_tokens", 0
+        )
+    usd = record.get("total_cost_usd")
+    if type(usd) in (int, float) and 0 <= usd < math.inf:
+        counts["cost_usd"] = usd
+    return counts
+
+
 def invoke(peer, cwd, prompt, model):
     tool, effort = peer["tool"], peer["effort"]
     if tool == "codex":
@@ -548,7 +631,10 @@ def invoke(peer, cwd, prompt, model):
                 ),
                 None,
             )
-            return result.read_text().strip(), reported
+            completed = next(
+                e for e in reversed(events) if e.get("type") == "turn.completed"
+            )
+            return result.read_text().strip(), reported, usage_metrics(tool, completed)
     if tool == "claude":
         raw = captured(
             [
@@ -580,7 +666,7 @@ def invoke(peer, cwd, prompt, model):
             matching = [model for model in used if peer["family"] in model]
             candidates = matching or used
             reported = candidates[0] if len(candidates) == 1 else None
-        return record["result"], reported
+        return record["result"], reported, usage_metrics(tool, record)
     return agy_run(cwd, prompt, model, effort)
 
 
@@ -626,11 +712,85 @@ def agy_run(cwd, prompt, model, effort):
         "Antigravity turn incomplete",
     )
     init = next((e.get("init", {}) for e in events if e.get("event") == "init"), {})
-    return results[0]["response"], results[0].get("model") or init.get("model")
+    return (
+        results[0]["response"],
+        results[0].get("model") or init.get("model"),
+        usage_metrics("antigravity", results[0]),
+    )
+
+
+def source_sections(source, diff):
+    """Interleave literal source with unchanged unified hunks, in file order."""
+    seen = set()
+    for block in re.split(r"\n(?=diff --git )", diff) if diff else ():
+        header, *hunks = re.split(r"\n(?=@@ )", block)
+        match = re.fullmatch(r"diff --git a/(.+) b/\1", header.split("\n", 1)[0])
+        if not match or match[1] in seen:
+            raise ValueError("Unrecognized diff")
+        name = match[1]
+        seen.add(name)
+        if name not in source:
+            # Deleted files have no post-image to deduplicate.
+            yield "diff", name, block
+            continue
+        yield "diff", name, header
+        lines = source[name].splitlines(keepends=True)
+        cursor = 0
+        for hunk in hunks:
+            title, *rows = hunk.split("\n")
+            m = re.fullmatch(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", title)
+            if not m:
+                raise ValueError("Unrecognized hunk")
+            count = int(m[2] or 1)
+            start = int(m[1]) - int(count != 0)
+            after = [s[1:] for s in rows if s.startswith((" ", "+"))]
+            expected = [s.removesuffix("\n") for s in lines[start : start + count]]
+            if (
+                start < cursor
+                or start > len(lines)
+                or len(after) != count
+                or after != expected
+            ):
+                raise ValueError("Hunk does not match frozen source")
+            if start > cursor:
+                yield "unchanged", name, "".join(lines[cursor:start])
+            yield "diff", name, hunk
+            cursor = start + count
+        if cursor < len(lines) or not hunks:
+            yield "source" if not hunks else "unchanged", name, "".join(lines[cursor:])
+    for name, text in source.items():
+        if name not in seen:
+            yield "source", name, text
+
+
+def render_material(evidence):
+    """Preserve canonical JSON when a compact rendering can't be verified."""
+    original = dump(evidence)
+    source = evidence.get("source")
+    if not source or any("\n" in path or "\r" in path for path in source):
+        return original
+    meta = {
+        k: v for k, v in evidence.items() if k not in ("source", "diff", "artifact")
+    }
+    parts = [
+        dump(meta),
+        "Files in order [section, path, characters]. Standard unified diff hunks appear in place between unchanged sections. Read context and + lines as current code. Minus lines were removed.",
+    ]
+    if "artifact" in evidence:
+        text = evidence["artifact"]
+        parts.extend((dump(["artifact", None, len(text)]), text))
+    try:
+        for kind, path, text in source_sections(source, evidence.get("diff", "")):
+            parts.extend((dump([kind, path, len(text)]), text))
+    except ValueError:
+        return original
+    rendered = "\n".join(parts)
+    return rendered if len(rendered.encode()) < len(original.encode()) else original
 
 
 def answer(peer, evidence, instruction):
     out = dict(peer)
+    out["attempts"] = []
     try:
         with tempfile.TemporaryDirectory(prefix="peer-input-") as temp:
             cwd = Path(temp).resolve()
@@ -652,13 +812,29 @@ def answer(peer, evidence, instruction):
                 + " Cite paths and test behavior when relevant.\n"
                 + instruction
                 + "\nFROZEN MATERIAL\n"
-                + dump(material)
+                + render_material(material)
             )
             for attempt in range(2):
                 model = resolve(peer, cwd, bool(attempt))
                 out["requested_model"] = model
                 try:
-                    body, reported = invoke(peer, cwd, prompt, model)
+                    attempt_info = {
+                        "prompt_bytes": len(prompt.encode()),
+                        "family": peer["family"],
+                        "effort": peer["effort"],
+                    }
+                    if isinstance(model, str) and re.fullmatch(
+                        r"[a-zA-Z0-9._:/-]{1,128}", model
+                    ):
+                        attempt_info["requested_model"] = model
+                    out["attempts"].append(attempt_info)
+                    started = time.monotonic()
+                    try:
+                        body, reported, *usage = invoke(peer, cwd, prompt, model)
+                        if usage:
+                            attempt_info.update(usage[0])
+                    finally:
+                        attempt_info["seconds"] = round(time.monotonic() - started, 4)
                     require(body and body.strip(), "Empty reviewer answer")
                     if (
                         peer.get("pinned_model")
@@ -727,6 +903,10 @@ def responses(
         for job in concurrent.futures.as_completed(pending):
             index, checkpoint = pending[job]
             reply = job.result()
+            # Record freshly completed calls only, before merging partial retries.
+            for call in reply.pop("attempts", []):
+                if run:
+                    record_metric(run, phase, tool=peers[index]["tool"], **call)
             if review_rubric:
                 reply = merge_review(replies[index], reply, review_rubric)
                 replies[index] = reply
@@ -845,7 +1025,14 @@ def first_prompt(mode, guidance, table):
     return prompt
 
 
-def prepare(host, shortcut, data):
+def record_metric(run, stage, **fields):
+    # The stage holds the run lock. Never log prompts, paths or responses here.
+    with (run / "metrics.jsonl").open("a") as log:
+        log.write(dump(dict(stage=stage, **fields)) + "\n")
+
+
+def prepare(host, shortcut, data, *, summary=False):
+    started = time.monotonic()
     mode, peers, flags = parse(host, shortcut)
     brief = data.get("brief")
     require(
@@ -927,13 +1114,29 @@ def prepare(host, shortcut, data):
             first_prompt=first_prompt(mode, guidance, "table" in flags),
         ),
     )
-    return {
-        "run": str(run),
-        "peers": peers,
-        "packet_sha256": digest(dump(evidence)),
-        "material": evidence,
-        "guidance": guidance,
-    }
+    packet = dump(evidence)
+    size = len(packet.encode())
+    record_metric(
+        run, "prepare", seconds=round(time.monotonic() - started, 4), packet_bytes=size
+    )
+    result = dict(
+        run=str(run), peers=peers, packet_sha256=digest(packet), guidance=guidance
+    )
+    if summary:
+        result["scope"] = dict(
+            packet_bytes=size,
+            base_tree=evidence.get("base_tree"),
+            checks=evidence.get("checks", []),
+            files=list(evidence.get("source", {})),
+            changes=[
+                line
+                for line in evidence.get("diff", "").split("\n")
+                if line.startswith("diff --git ")
+            ],
+        )
+    else:
+        result["material"] = evidence
+    return result
 
 
 def decode_scores(body):
@@ -1019,7 +1222,22 @@ def stage(action, run, data):
             raise ValueError(
                 "Another stage is running. Wait for it to finish."
             ) from None
-        return run_stage(action, run, data, json.load(f))
+        if action == "metrics":
+            require(
+                not (run / "prefetch.json").exists() or (run / "host.json").exists(),
+                "Freeze the host draft before reading reviewer metrics",
+            )
+            log = run / "metrics.jsonl"
+            return (
+                [json.loads(line) for line in log.read_text().splitlines()]
+                if log.exists()
+                else []
+            )
+        started = time.monotonic()
+        result = run_stage(action, run, data, json.load(f))
+        if action not in ("finish", "material"):
+            record_metric(run, action, seconds=round(time.monotonic() - started, 4))
+        return result
 
 
 def run_stage(action, run, data, state):
@@ -1027,6 +1245,8 @@ def run_stage(action, run, data, state):
     if action == "finish":
         for name in (
             "state.json",
+            "metrics.jsonl",
+            "prefetch.json",
             "host.json",
             "first.json",
             "dispute.json",
@@ -1045,6 +1265,8 @@ def run_stage(action, run, data, state):
     if "checks" in evidence:
         validate_checks(evidence["checks"])
     screen_material(evidence)
+    if action == "material":
+        return evidence
     mode = state["mode"]
     if "table" in flags:
         require(
@@ -1054,13 +1276,37 @@ def run_stage(action, run, data, state):
             require(
                 weights(data["rubric"]) == evidence["rubric"], "Use the frozen rubric"
             )
-    if action == "first":
+    if action in ("prefetch", "first"):
+        prompt = state.get("first_prompt")
+        if prompt is None:
+            # Older runs predate the shared questions.
+            prompt = first_prompt(mode, "", "table" in flags)
+        screen_material(prompt)
+        rubric = evidence.get("rubric") if mode == "review" else None
+        pending = run / "prefetch.json"
+
+        def collect():
+            return responses(
+                peers,
+                evidence,
+                [prompt] * len(peers),
+                run=run,
+                phase="first",
+                review_rubric=rubric,
+            )
+
+        if action == "prefetch":
+            require(not (run / "host.json").exists(), "First stage already started")
+            if not pending.exists():
+                save_atomic(pending, collect())
+            # No answers, usage data, model errors or peer counts until first.
+            return {"ready": True}
+
         draft = data["host_draft"]
         require(
             isinstance(draft, str) and draft.strip(),
             "Write the independent host draft first",
         )
-        rubric = evidence.get("rubric") if mode == "review" else None
         if rubric:
             weighted(rubric, data.get("scores"))
             require(
@@ -1081,12 +1327,6 @@ def run_stage(action, run, data, state):
                 for p in previous["peers"]
             ):
                 return previous
-        prompt = state.get("first_prompt")
-        if prompt is None:
-            # Runs from the previous public version predate the shared questions.
-            prompt = first_prompt(mode, "", "table" in flags)
-        screen_material(prompt)
-
         # Older partial runs may have only the stage result on disk.
         for index, reply in enumerate(previous_peers):
             checkpoint = run / f"reply-first-{index}.json"
@@ -1100,13 +1340,9 @@ def run_stage(action, run, data, state):
                     continue
                 reply = saved
             save_atomic(checkpoint, reply)
-        answers = responses(
-            peers,
-            evidence,
-            [prompt] * len(peers),
-            run=run,
-            phase="first",
-            review_rubric=rubric,
+        # Reveal even a partial round exactly once, without implicit retries.
+        answers = (
+            load(pending) if pending.exists() and not first_path.exists() else collect()
         )
         result = dict(
             host_sha256=digest(draft),
@@ -1116,6 +1352,7 @@ def run_stage(action, run, data, state):
         if rubric:
             result["host_weighted"] = weighted(rubric, data["scores"])
         save_atomic(first_path, result)
+        pending.unlink(missing_ok=True)
         return result
     first = load(run / "first.json")
     single_reviewer_ranking = action == "rank" and len(peers) == 1
@@ -1343,7 +1580,23 @@ def judge_plans(
 def main():
     p = argparse.ArgumentParser()
     p.add_argument(
-        "action", choices=["prepare", "first", "rank", "score", "discuss", "finish"]
+        "action",
+        choices=[
+            "prepare",
+            "material",
+            "prefetch",
+            "first",
+            "rank",
+            "score",
+            "discuss",
+            "metrics",
+            "finish",
+        ],
+    )
+    p.add_argument(
+        "--summary",
+        action="store_true",
+        help="Return the prepared scope without echoing the evidence",
     )
     p.add_argument("--host", choices=TOOLS)
     p.add_argument("--shortcut")
@@ -1356,12 +1609,12 @@ def main():
     args = p.parse_args()
     data = (
         {}
-        if args.action == "finish"
+        if args.action in ("finish", "material", "prefetch", "metrics")
         else (load(args.input_file) if args.input_file else json.load(sys.stdin))
     )
     if args.action == "prepare":
         require(args.host and args.shortcut, "Supply the host and exact shortcut")
-        result = prepare(args.host, args.shortcut, data)
+        result = prepare(args.host, args.shortcut, data, summary=args.summary)
     else:
         require(args.run, "Supply --run")
         result = stage(args.action, args.run, data)
