@@ -126,9 +126,10 @@ def parse(host, shortcut):
     )
 
 
-def git(root, *args):
+def git(root, *args, data=None):
     return subprocess.run(
         ["git", *args],
+        input=data,
         cwd=root,
         check=True,
         stdout=subprocess.PIPE,
@@ -136,7 +137,7 @@ def git(root, *args):
     ).stdout
 
 
-def inspect_path(root, name):
+def inspect_path(root, name, *, check_ignore=True):
     path = Path(name)
     require(
         path.parts
@@ -175,11 +176,72 @@ def inspect_path(root, name):
         dest.resolve() == dest and (not dest.exists() or dest.is_file()),
         "Symlink or non-file: " + name,
     )
-    ignored = subprocess.run(
-        ["git", "check-ignore", "--no-index", "-q", "--", name], cwd=root
-    )
-    require(ignored.returncode == 1, "Ignored path or Git error: " + name)
+    if check_ignore:
+        require(not ignored_paths(root, [name]), "Ignored path or Git error: " + name)
     return dest
+
+
+def ignored_paths(root, names):
+    if not names:
+        return set()
+    proc = subprocess.run(
+        ["git", "check-ignore", "--no-index", "-z", "--stdin"],
+        cwd=root,
+        input=b"".join(os.fsencode(n) + b"\0" for n in names),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    require(proc.returncode in (0, 1), "Cannot check ignored paths")
+    return {os.fsdecode(n) for n in proc.stdout.split(b"\0") if n}
+
+
+def baseline_files(root, base, names):
+    """Read literal Git paths and byte-counted objects in bounded batches."""
+    if not base:
+        for name in names:
+            yield name, (None, None)
+        return
+    for offset in range(0, len(names), 64):
+        group = names[offset : offset + 64]
+        tree = git(root, "--literal-pathspecs", "ls-tree", "-zl", base, "--", *group)
+        entries = {}
+        for entry in tree.split(b"\0"):
+            if not entry:
+                continue
+            header, name = entry.split(b"\t", 1)
+            name = os.fsdecode(name)
+            mode, kind, oid, size = header.split()
+            require(
+                name in group and mode in (b"100644", b"100755") and kind == b"blob",
+                "Unsupported baseline file: " + name,
+            )
+            require(0 <= int(size) <= LIMIT, "Baseline exceeds packet limit: " + name)
+            entries[name] = (mode.decode(), oid, int(size))
+        raw = (
+            git(
+                root,
+                "cat-file",
+                "--batch",
+                data=b"".join(oid + b"\n" for _, oid, _ in entries.values()),
+            )
+            if entries
+            else b""
+        )
+        pos = 0
+        decoded = {}
+        for name, (mode, oid, size) in entries.items():
+            end = raw.index(b"\n", pos)
+            require(
+                raw[pos:end].split() == [oid, b"blob", str(size).encode()],
+                "Unexpected Git blob header",
+            )
+            pos = end + 1
+            require(raw[pos + size : pos + size + 1] == b"\n", "Truncated Git blob")
+            decoded[name] = (mode, raw[pos : pos + size].decode())
+            pos += size + 1
+        require(pos == len(raw), "Unexpected Git blob data")
+        for name in group:
+            yield name, decoded.get(name, (None, None))
 
 
 def open_scoped(root, name):
@@ -246,11 +308,11 @@ def source_context(root, directories, explicit, base):
             if Path(name).suffix.lower() not in SOURCE_EXTENSIONS or name in explicit:
                 continue
             try:
-                inspect_path(root, name)
+                inspect_path(root, name, check_ignore=False)
             except ValueError:
                 continue
             names.append(name)
-    return sorted(set(names))
+    return sorted(set(names) - ignored_paths(root, sorted(set(names))))
 
 
 def source_packet(root, names, base, directories=()):
@@ -278,23 +340,10 @@ def source_packet(root, names, base, directories=()):
     names = names + source_context(root, directories, names, base)
     source, patches, total, versions = {}, [], 0, {}
     for name in names:
-        dest = inspect_path(root, name)
-        old = None
-        old_mode = None
-        if base:
-            tree = git(root, "--literal-pathspecs", "ls-tree", "-z", base, "--", name)
-            if tree:
-                mode, kind, oid = tree.split(b"\t", 1)[0].split()
-                old_mode = mode.decode()
-                require(
-                    mode in (b"100644", b"100755") and kind == b"blob",
-                    "Unsupported baseline file: " + name,
-                )
-                require(
-                    int(git(root, "cat-file", "-s", oid)) <= LIMIT,
-                    "Baseline exceeds packet limit: " + name,
-                )
-                old = git(root, "cat-file", "blob", oid).decode()
+        inspect_path(root, name, check_ignore=False)
+    require(not ignored_paths(root, names), "Ignored path in selected files")
+    # Stream in caller order without accumulating the entire baseline.
+    for name, (old_mode, old) in baseline_files(root, base, names):
         new = None
         new_mode = None
         try:
@@ -348,8 +397,9 @@ def source_packet(root, names, base, directories=()):
             total <= LIMIT,
             "Scope exceeds packet limit. Narrow it and disclose coverage.",
         )
+    require(not ignored_paths(root, names), "Ignored path in selected files")
     for name, before in versions.items():
-        dest = inspect_path(root, name)
+        dest = inspect_path(root, name, check_ignore=False)
         try:
             info = dest.stat()
             after = (info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
