@@ -788,10 +788,13 @@ def draft_guidance(mode):
     )
 
 
-# Allow comparisons and ordinary terms like I/O or pass/fail in a summary.
-CHECK_PATH_OR_ASSIGNMENT = re.compile(
-    r"\\|(?<!\w)/|/(?!\w)|\w+/\w+(?:/|\.\w)|(?<![!<>=])=(?!=)"
+# Permit familiar prose compounds without admitting arbitrary relative paths.
+CHECK_COMPOUND = re.compile(
+    r"(?<![\w./-])(?:I/O|read/write|pass/fail|in/out|input/output|and/or|N/A|"
+    r"client/server|true/false|yes/no)(?![\w/-]|\.\w)",
+    re.I,
 )
+CHECK_PATH_OR_ASSIGNMENT = re.compile(r"[/\\]|(?<![!<>=])=(?!=)")
 
 
 def validate_checks(checks):
@@ -819,7 +822,7 @@ def validate_checks(checks):
             and 0 < len(covers) <= 240
             and covers.strip()
             and covers.isprintable()
-            and not CHECK_PATH_OR_ASSIGNMENT.search(covers),
+            and not CHECK_PATH_OR_ASSIGNMENT.search(CHECK_COMPOUND.sub("", covers)),
             "Summarize the behavior in one short line without paths or assignments",
         )
 
