@@ -31,7 +31,16 @@ PROFILE = [
     "permissions.peer.network.enabled=false",
 ]
 LIMIT = 240_000
+CHECK_CREDENTIAL = re.compile(
+    r"""(?:password|passwd|secret|api[_-]?key|token|authorization|bearer)["']?\s*[:=]\s*[^:\s]""",
+    re.I,
+)
 SECRET = re.compile(
+    # Explicit headers are sensitive even with short values. For bare Bearer
+    # text distinguish likely tokens from ordinary prose and final punctuation.
+    r"""\bauthorization["']?\s*:\s*["']?(?:basic|bearer)[ \t]+[a-z0-9._~+/-]+|"""
+    r"\bbearer[ \t]+(?=[a-z0-9._~+/-]{11,}[a-z0-9_~+/-])"
+    r"(?:[a-z]{20}|[a-z]*[0-9_~+/-]|[a-z]*\.[a-z0-9])|"
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|(?:gh[pousr]_|sk-(?:proj-)?)[\w-]{20,}|(?:password|secret|api[_-]?key|access[_-]?token)[\"']?\s*[:=]\s*[\"'][^\"'\s]{12,}",
     re.I,
 )
@@ -762,6 +771,80 @@ def load(path):
     return json.loads(path.read_text())
 
 
+def draft_guidance(mode):
+    focus = (
+        "Give a concrete acceptance case with the expected outcome."
+        if mode == "plan"
+        else "For material findings give severity, a source location or requirement, "
+        "and evidence. Label hypotheses. Say when you find no material issue."
+    )
+    return (
+        "Check assumptions, clarity, fit with the supplied context and feasibility. "
+        "Report only what affects the decision. " + focus + " "
+        "For code, compare each required behavior with what the tests actually assert. "
+        "A pass covers only the exercised behavior. Identify the most important gap "
+        "if any, a focused check for it and working behavior to preserve. "
+        "Distinguish proposed checks from observed results."
+    )
+
+
+# Permit familiar prose compounds without admitting arbitrary relative paths.
+CHECK_COMPOUND = re.compile(
+    r"(?<![\w./-])(?:I/O|read/write|pass/fail|in/out|input/output|and/or|N/A|"
+    r"client/server|true/false|yes/no)(?![\w/-]|\.\w)",
+    re.I,
+)
+CHECK_PATH_OR_ASSIGNMENT = re.compile(r"[/\\]|(?<![!<>=])=(?!=)")
+
+
+def validate_checks(checks):
+    """Accept compact host observations, never arbitrary log fields."""
+    require(isinstance(checks, list) and len(checks) <= 5, "Supply up to five checks")
+    for check in checks:
+        require(
+            isinstance(check, dict) and set(check) == {"name", "result", "covers"},
+            "Each check needs only name, result and covers",
+        )
+        name, covers = check["name"], check["covers"]
+        for value in (name, covers):
+            if isinstance(value, str):
+                require(
+                    not CHECK_CREDENTIAL.search(value),
+                    "Possible credential in check summary",
+                )
+        require(
+            isinstance(name, str) and re.fullmatch(r"\w[\w.:\[\], -]{0,95}", name),
+            "Use a short test name without a path",
+        )
+        require(check["result"] in ("pass", "fail"), "Use pass or fail for a run check")
+        require(
+            isinstance(covers, str)
+            and 0 < len(covers) <= 240
+            and covers.strip()
+            and covers.isprintable()
+            and not CHECK_PATH_OR_ASSIGNMENT.search(CHECK_COMPOUND.sub(" ", covers)),
+            "Summarize the behavior in one short line without paths or assignments",
+        )
+
+
+def first_prompt(mode, guidance, table):
+    prompt = (
+        "Propose a concrete plan. Omit author, model, provider and role labels from your draft."
+        if mode == "plan"
+        else "Review the supplied work against its goal. Lead with findings and supporting evidence."
+    )
+    if guidance:
+        prompt += " " + guidance
+    if mode == "review" and table:
+        prompt += (
+            ' Return ONLY JSON with "findings" (string), "scores" (each criterion, '
+            '0 to 100 for the current work), and "plan" (your own concrete remediation '
+            "plan as a self-contained string, without bylines or ratings). Put rationale "
+            "in findings. Return only the proposed steps in plan and respect the requested length."
+        )
+    return prompt
+
+
 def prepare(host, shortcut, data):
     mode, peers, flags = parse(host, shortcut)
     brief = data.get("brief")
@@ -770,6 +853,9 @@ def prepare(host, shortcut, data):
         "Supply the shared neutral question and task goal",
     )
     evidence = {"brief": brief}
+    if "checks" in data:
+        validate_checks(data["checks"])
+        evidence["checks"] = data["checks"]
     if "table" in flags:
         evidence["rubric"] = weights(data.get("rubric"))
     if "artifact" in data:
@@ -828,16 +914,25 @@ def prepare(host, shortcut, data):
                 )
                 continue
             peer.update(family=family, selection=choice["evidence"])
+    guidance = draft_guidance(mode)
     run = Path(tempfile.mkdtemp(prefix="chat-shortcuts-", dir=BASE))
     exclusive(
         run / "state.json",
-        dict(mode=mode, peers=peers, flags=flags, host=host, evidence=evidence),
+        dict(
+            mode=mode,
+            peers=peers,
+            flags=flags,
+            host=host,
+            evidence=evidence,
+            first_prompt=first_prompt(mode, guidance, "table" in flags),
+        ),
     )
     return {
         "run": str(run),
         "peers": peers,
         "packet_sha256": digest(dump(evidence)),
         "material": evidence,
+        "guidance": guidance,
     }
 
 
@@ -946,6 +1041,10 @@ def run_stage(action, run, data, state):
             checkpoint.unlink()
         run.rmdir()
         return {"closed": True}
+    # Recheck saved packets under the current privacy rules before a retry.
+    if "checks" in evidence:
+        validate_checks(evidence["checks"])
+    screen_material(evidence)
     mode = state["mode"]
     if "table" in flags:
         require(
@@ -982,18 +1081,11 @@ def run_stage(action, run, data, state):
                 for p in previous["peers"]
             ):
                 return previous
-        prompt = (
-            "Propose a concrete plan. Omit author, model, provider and role labels from your draft."
-            if mode == "plan"
-            else "Review the supplied work against its goal. Lead with findings and supporting evidence."
-        )
-        if rubric:
-            prompt += (
-                ' Return ONLY JSON with "findings" (string), "scores" (each criterion, '
-                '0 to 100 for the current work), and "plan" (your own concrete remediation '
-                "plan as a self-contained string, without bylines or ratings). Put rationale "
-                "in findings. Return only the proposed steps in plan and respect the requested length."
-            )
+        prompt = state.get("first_prompt")
+        if prompt is None:
+            # Runs from the previous public version predate the shared questions.
+            prompt = first_prompt(mode, "", "table" in flags)
+        screen_material(prompt)
 
         # Older partial runs may have only the stage result on disk.
         for index, reply in enumerate(previous_peers):
@@ -1054,8 +1146,9 @@ def run_stage(action, run, data, state):
             available,
             evidence,
             [
-                "Independently evaluate this disputed claim. Give evidence or a test: "
-                + claim
+                "Independently evaluate this disputed claim. Cite the evidence and "
+                "what it establishes. If unresolved, propose a distinguishing check "
+                "and the expected outcome for each position. Claim: " + claim
             ]
             * len(available),
             run=run,

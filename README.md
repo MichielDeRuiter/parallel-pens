@@ -47,9 +47,17 @@ To activate the same shortcuts in all three hosts, run `python3 install.py codex
 
 You can combine selectors and flags, for example `*review codex xhigh table` from Claude Code. The [skill](skills/cross-model/SKILL.md) lists valid forms and the [model preferences](skills/cross-model/models.json) define default families. With two available peers, a plain run requests two external calls. A completed table requests six before retries or optional discussion.
 
+## How the review uses evidence
+
+Every author checks the same assumptions, clarity, fit with the project and feasibility. The runner saves the first-round questions at preparation so a retry after an update uses the original questions. A plan includes an acceptance case. A review ties consequential findings to a requirement or source location, describes severity and flags hypotheses. Each reviewer considers what the tests actually exercise, even when only one reviewer is available.
+
+For code reviews the host can share up to five short test summaries with the initial question. Each names a check, its observed pass or fail result and the behavior it covers. The host keeps commands and raw logs local. For example, a passing local-offset test leaves UTC conversion open. The host can check that path locally, report what happened and identify any remaining uncertainty. The review stays read-only through discussion, synthesis and any final scoring. If you also request a fix, the host then applies it and reruns the focused check and the original tests.
+
+These checks use the existing calls. A material disagreement with `discuss` adds one call per participating peer. Later local results inform the final recommendation outside the frozen ballots.
+
 ## What goes to the reviewers
 
-For prose, the host sends the question and scoped artifact. For code, it prepares the chosen diff and relevant source, including unchanged files selected to explain behavior. Codex reads a disposable copy. The other peers receive the scoped text. Review the scope before using a private project. The runner screens for common credential patterns and excluded paths. Each selected CLI uses your account and its provider's data and billing settings. A private temporary directory holds drafts and receipts until the host finishes the run.
+For prose, the host sends the question and scoped artifact. For code, it prepares the chosen diff and relevant source, including unchanged files selected to explain behavior. Codex reads a disposable copy. The other peers receive the scoped text. Review the scope before using a private project. The runner screens for common credential patterns and excluded paths. It checks test summaries for sensitive fields and screens saved evidence again before retries. Keep sensitive data out of summaries. Each selected CLI uses your account and its provider's data and billing settings. A private temporary directory holds drafts and receipts until the host finishes the run.
 
 ## Evidence and contributions
 

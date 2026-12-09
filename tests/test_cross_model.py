@@ -221,6 +221,214 @@ class WorkflowTests(unittest.TestCase):
                     review.stage(phase, run, {})
             self.assertEqual(len(seen), 2)
 
+    def test_same_questions_and_observations_with_partial_or_single_peer(self):
+        checks = [{"name": "test_offsets", "result": "pass", "covers": "Local offsets"}]
+        for mode in ("plan", "review"):
+            prompts = []
+            for selector, missing in (("", False), (" codex", False), ("", True)):
+                with self.subTest(mode=mode, selector=selector, missing=missing):
+                    prepared = review.prepare(
+                        "antigravity",
+                        f"*{mode}{selector}",
+                        {
+                            "brief": "Honor local offsets and UTC conversion.",
+                            "artifact": "Clock change",
+                            "checks": checks,
+                        },
+                    )
+                    run = prepared["run"]
+
+                    def reply(peer, evidence, instruction):
+                        self.assertEqual(evidence["checks"], checks)
+                        self.assertIn(prepared["guidance"], instruction)
+                        self.assertNotIn("private host conclusion", instruction)
+                        prompts.append(instruction)
+                        if missing and peer["tool"] == "claude":
+                            return {**peer, "error": "timeout"}
+                        return {
+                            **peer,
+                            "answer": "Check UTC conversion at the boundary.",
+                        }
+
+                    with patch.object(review, "answer", side_effect=reply) as ask:
+                        result = review.stage(
+                            "first", run, {"host_draft": "private host conclusion"}
+                        )
+                        self.assertEqual(ask.call_count, 1 if selector else 2)
+                    self.assertEqual(result["packet_sha256"], prepared["packet_sha256"])
+                    self.assertEqual(
+                        sum("error" in p for p in result["peers"]), int(missing)
+                    )
+                    review.stage("finish", run, {})
+            self.assertEqual(len(set(prompts)), 1)
+            self.assertIn("tests actually assert", prompts[0])
+            self.assertIn(
+                "acceptance case" if mode == "plan" else "severity", prompts[0]
+            )
+
+    def test_shared_skill_defers_requested_edits_until_after_review(self):
+        skill = (Path(review.__file__).resolve().parents[1] / "SKILL.md").read_text()
+        review_steps, implementation = skill.split(
+            "**Apply requested fixes after review.**"
+        )
+        self.assertLess(
+            review_steps.index("Keep the project read-only"),
+            review_steps.index("discuss --run"),
+        )
+        self.assertLess(
+            review_steps.index("discuss --run"), review_steps.index("score --run")
+        )
+        self.assertNotIn("before the edit", review_steps)
+        self.assertIn("Only if the user requested implementation", implementation)
+        self.assertIn("rerun the focused check and baseline tests", implementation)
+
+    def test_first_prompt_is_frozen_before_drafting_and_reused_on_retry(self):
+        for mode in ("plan", "review"):
+            with self.subTest(mode=mode):
+                with patch.object(
+                    review, "draft_guidance", return_value="Frozen questions"
+                ):
+                    run = self.run_for(f"*{mode}", artifact="clock")
+                calls = []
+
+                def reply(peer, evidence, instruction):
+                    calls.append(instruction)
+                    if peer["tool"] == "claude" and len(calls) <= 2:
+                        return {**peer, "error": "timeout"}
+                    return {**peer, "answer": "clock"}
+
+                host = {"host_draft": "original"}
+                with patch.object(review, "answer", side_effect=reply):
+                    first = review.stage("first", run, host)
+                    with patch.object(
+                        review, "first_prompt", return_value="Changed questions"
+                    ):
+                        retried = review.stage("first", run, host)
+                self.assertEqual(first["packet_sha256"], retried["packet_sha256"])
+                self.assertEqual(len(calls), 3)
+                self.assertEqual(len(set(calls)), 1)
+                self.assertIn("Frozen questions", calls[0])
+                self.assertTrue(all("answer" in peer for peer in retried["peers"]))
+
+    def test_legacy_run_keeps_the_original_questions_on_retry(self):
+        run = self.run_for("*plan")
+        path = Path(run) / "state.json"
+        state = review.load(path)
+        state.pop("first_prompt", None)
+        path.write_text(json.dumps(state))
+        original = "Propose a concrete plan. Omit author, model, provider and role labels from your draft."
+        with patch.object(review, "answer", return_value={"answer": "ok"}) as ask:
+            review.stage("first", run, {"host_draft": "old"})
+            self.assertEqual(
+                [call.args[2] for call in ask.call_args_list], [original, original]
+            )
+
+    def test_parameterized_checks_and_comparisons_reach_reviewers(self):
+        checks = [
+            {
+                "name": "Clock::test_offsets[fold-1]",
+                "result": "pass",
+                "covers": "Read/write and pass/fail for binary I/O.",
+            },
+            {
+                "name": "test_rate[5, 7]",
+                "result": "fail",
+                "covers": "n == 0, x != 0, rate >= 15 and y <= 7",
+            },
+        ]
+        run = self.run_for("*review codex", artifact="clock", checks=checks)
+        with (
+            patch.object(review, "resolve", return_value="fixture"),
+            patch.object(
+                review, "invoke", return_value=("checked", "fixture")
+            ) as invoke,
+        ):
+            review.stage("first", run, {"host_draft": "clock"})
+            prompt = invoke.call_args.args[2]
+            packet = json.loads(prompt.split("\nFROZEN MATERIAL\n")[1])
+            self.assertEqual(packet["checks"], checks)
+
+    def test_check_summaries_reject_logs_paths_and_secrets_before_dispatch(self):
+        check = {"name": "test_offsets", "result": "fail", "covers": "UTC conversion"}
+        for bad in (
+            None,
+            [None],
+            [check] * 6,
+            [{**check, "log": "raw"}],
+            [{**check, "result": "suggested"}],
+            [{**check, "name": "/tmp/tests"}],
+            [{**check, "covers": "first line\nraw output"}],
+            [{**check, "covers": "path /Users/example"}],
+            [{**check, "covers": "TOKEN=value"}],
+            [{**check, "covers": "var = value"}],
+            [{**check, "covers": "x=I/O=y"}],
+            [{**check, "covers": "at ~/private"}],
+            [{**check, "covers": "in ../secret"}],
+            [{**check, "covers": "src/private/file"}],
+            [{**check, "covers": "src/private.py"}],
+            [{**check, "covers": "src/my-file.py"}],
+            [{**check, "covers": "src/foo-bar/baz"}],
+            [{**check, "covers": "private/config"}],
+            [{**check, "covers": "read/write.py"}],
+            [{**check, "covers": "src/read/write"}],
+            [{**check, "covers": r"C:\Users\example"}],
+            [{**check, "covers": "ghp_" + "x" * 30}],
+            [{**check, "covers": "x" * 241}],
+        ):
+            with self.subTest(checks=bad), self.assertRaises(ValueError):
+                self.run_for("*review", artifact="clock", checks=bad)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_check_credentials_blocked_before_creating_or_resuming_a_run(self):
+        check = {"name": "test_clock", "result": "pass", "covers": "Clock offsets"}
+        token = "fixture-" + "x" * 20
+        for field, value in (
+            ("name", "access_token:" + token),
+            ("covers", "access_token: " + token),
+            ("covers", "Authorization: Bearer " + token),
+            ("covers", "Bearer " + token),
+            ("covers", "api-key: " + token),
+        ):
+            with self.subTest(field=field, label=value[:5]):
+                bad = [{**check, field: value}]
+                with self.assertRaisesRegex(ValueError, "credential"):
+                    self.run_for("*review", artifact="clock", checks=bad)
+                self.assertEqual(list(self.root.iterdir()), [])
+                run = self.run_for("*review", artifact="clock")
+                path = Path(run) / "state.json"
+                saved = review.load(path)
+                saved["evidence"]["checks"] = bad
+                path.write_text(json.dumps(saved))
+                with patch.object(review, "answer") as ask:
+                    with self.assertRaisesRegex(ValueError, "credential"):
+                        review.stage("first", run, {"host_draft": "clock"})
+                    ask.assert_not_called()
+                review.stage("finish", run, {})
+
+        with self.assertRaisesRegex(ValueError, "credential"):
+            self.run_for("*review", artifact="Authorization: Bearer " + token)
+        review.screen_material('api_key = os.environ.get("SERVICE_TOKEN")')
+        review.screen_material("secret: Optional[Token]")
+
+    def test_authentication_prose_and_short_authorization_headers(self):
+        for phrase in (
+            "Bearer authentication.",
+            "Use bearer authorization for uploads",
+            "Bearer verification",
+            "Bearer authentication",
+        ):
+            review.screen_material(phrase)
+        for value in (
+            "Authorization: Basic " + "a" * 8,
+            "Authorization: Bearer " + "a" * 8,
+            "Bearer " + "x" * 24,
+            "Bearer " + "xy.z" * 5,
+            "Bearer " + "1" * 12,
+            "Bearer " + "fixture-" + "x" * 15,
+        ):
+            with self.assertRaisesRegex(ValueError, "credential"):
+                review.screen_material(value)
+
     def test_raw_credentials_blocked_before_sharing(self):
         quoted = json.dumps({"api_key": "fixture-" + "x" * 20})
         for fields in (
@@ -253,10 +461,14 @@ class WorkflowTests(unittest.TestCase):
 
     def test_both_tables_rank_then_rescore_the_frozen_plans(self):
         rubric = {"scope": 75, "cost": 25}
+        checks = [{"name": "test_lookup", "result": "fail", "covers": "Empty key"}]
         for mode in ("plan", "review"):
             with self.subTest(mode=mode):
                 run = self.run_for(
-                    f"*{mode} table discuss", artifact="frozen work", rubric=rubric
+                    f"*{mode} table discuss",
+                    artifact="frozen work",
+                    rubric=rubric,
+                    checks=checks,
                 )
                 plans = {
                     "antigravity": "verify callers",
@@ -270,6 +482,7 @@ class WorkflowTests(unittest.TestCase):
                     name = peer["family"]
                     calls.append(name)
                     self.assertEqual(evidence["artifact"], "frozen work")
+                    self.assertEqual(evidence["checks"], checks)
                     model = name + "-fixture"
                     if " Plans: " not in instruction:
                         self.assertNotIn(
