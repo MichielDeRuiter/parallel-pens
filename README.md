@@ -5,7 +5,7 @@
   <img src="docs/brand/parallel-pens.png" width="128" height="128" alt="Two fountain pens drawing parallel lines">
 </picture>
 
-Ask for an independent plan or a second opinion from the coding assistants you already use. Type `*plan` or `*review` in Codex, Claude Code, or Antigravity. Your current assistant writes down its view, asks the selected peers separately through their CLIs, and tells you what their input changed and why.
+Ask for an independent plan or a second opinion from the coding assistants you already use. Type `*plan` or `*review` in Codex, Claude Code, or Antigravity. Your assistant and the selected peers draft independently. The host saves its view before seeing their answers and tells you what changed and why.
 
 Public beta, tested on macOS. The workflow and model preferences live in this repository. Each host uses the same [Agent Skill](skills/cross-model/SKILL.md). You can change providers, review with just one peer, or use the instructions independently of a plugin marketplace.
 
@@ -56,6 +56,8 @@ For code reviews the host can share up to five short test summaries with the ini
 These checks use the existing calls. A material disagreement with `discuss` adds one call per participating peer. Later local results inform the final recommendation outside the frozen ballots.
 
 ## Time and token usage
+
+When the host supports background work, it can start the selected reviewers while writing its own draft. The runner returns their answers only after it saves the host draft. A host without background execution drafts first. The number of reviewers and the blind scoring rounds stay the same.
 
 The shared skill uses `prepare --summary` to return the scope, check summaries and evidence hash. The host can still retrieve the full snapshot with `material --run RUN`. Git reads are batched. For text-based reviews the runner places unified diff hunks between unchanged source sections when the result is smaller and the current lines match. It keeps the original snapshot, privacy checks and size limit.
 

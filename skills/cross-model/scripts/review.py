@@ -1223,6 +1223,10 @@ def stage(action, run, data):
                 "Another stage is running. Wait for it to finish."
             ) from None
         if action == "metrics":
+            require(
+                not (run / "prefetch.json").exists() or (run / "host.json").exists(),
+                "Freeze the host draft before reading reviewer metrics",
+            )
             log = run / "metrics.jsonl"
             return (
                 [json.loads(line) for line in log.read_text().splitlines()]
@@ -1242,6 +1246,7 @@ def run_stage(action, run, data, state):
         for name in (
             "state.json",
             "metrics.jsonl",
+            "prefetch.json",
             "host.json",
             "first.json",
             "dispute.json",
@@ -1271,13 +1276,37 @@ def run_stage(action, run, data, state):
             require(
                 weights(data["rubric"]) == evidence["rubric"], "Use the frozen rubric"
             )
-    if action == "first":
+    if action in ("prefetch", "first"):
+        prompt = state.get("first_prompt")
+        if prompt is None:
+            # Older runs predate the shared questions.
+            prompt = first_prompt(mode, "", "table" in flags)
+        screen_material(prompt)
+        rubric = evidence.get("rubric") if mode == "review" else None
+        pending = run / "prefetch.json"
+
+        def collect():
+            return responses(
+                peers,
+                evidence,
+                [prompt] * len(peers),
+                run=run,
+                phase="first",
+                review_rubric=rubric,
+            )
+
+        if action == "prefetch":
+            require(not (run / "host.json").exists(), "First stage already started")
+            if not pending.exists():
+                save_atomic(pending, collect())
+            # No answers, usage data, model errors or peer counts until first.
+            return {"ready": True}
+
         draft = data["host_draft"]
         require(
             isinstance(draft, str) and draft.strip(),
             "Write the independent host draft first",
         )
-        rubric = evidence.get("rubric") if mode == "review" else None
         if rubric:
             weighted(rubric, data.get("scores"))
             require(
@@ -1298,12 +1327,6 @@ def run_stage(action, run, data, state):
                 for p in previous["peers"]
             ):
                 return previous
-        prompt = state.get("first_prompt")
-        if prompt is None:
-            # Runs from the previous public version predate the shared questions.
-            prompt = first_prompt(mode, "", "table" in flags)
-        screen_material(prompt)
-
         # Older partial runs may have only the stage result on disk.
         for index, reply in enumerate(previous_peers):
             checkpoint = run / f"reply-first-{index}.json"
@@ -1317,13 +1340,9 @@ def run_stage(action, run, data, state):
                     continue
                 reply = saved
             save_atomic(checkpoint, reply)
-        answers = responses(
-            peers,
-            evidence,
-            [prompt] * len(peers),
-            run=run,
-            phase="first",
-            review_rubric=rubric,
+        # Reveal even a partial round exactly once, without implicit retries.
+        answers = (
+            load(pending) if pending.exists() and not first_path.exists() else collect()
         )
         result = dict(
             host_sha256=digest(draft),
@@ -1333,6 +1352,7 @@ def run_stage(action, run, data, state):
         if rubric:
             result["host_weighted"] = weighted(rubric, data["scores"])
         save_atomic(first_path, result)
+        pending.unlink(missing_ok=True)
         return result
     first = load(run / "first.json")
     single_reviewer_ranking = action == "rank" and len(peers) == 1
@@ -1564,6 +1584,7 @@ def main():
         choices=[
             "prepare",
             "material",
+            "prefetch",
             "first",
             "rank",
             "score",
@@ -1588,7 +1609,7 @@ def main():
     args = p.parse_args()
     data = (
         {}
-        if args.action in ("finish", "material", "metrics")
+        if args.action in ("finish", "material", "prefetch", "metrics")
         else (load(args.input_file) if args.input_file else json.load(sys.stdin))
     )
     if args.action == "prepare":
