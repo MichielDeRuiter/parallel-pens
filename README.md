@@ -57,6 +57,8 @@ These checks use the existing calls. A material disagreement with `discuss` adds
 
 ## Time and token usage
 
+The shared skill uses `prepare --summary` to return the scope, check summaries and evidence hash. The host can still retrieve the full snapshot with `material --run RUN`. Git reads are batched. For text-based reviews the runner places unified diff hunks between unchanged source sections when the result is smaller and the current lines match. It keeps the original snapshot, privacy checks and size limit.
+
 Before cleanup, `metrics --run RUN` returns stage durations and a row per external attempt with the tool, model family, effort, prompt bytes and available CLI usage. Cache counts are included in input, reasoning in output. Missing fields are unknown. Cached replies add no model calls. A stage can overlap other work, so adding its duration to each model’s time double counts. The host chat and its billing are outside this runner. `finish` deletes this run’s metrics along with the drafts.
 
 ## What goes to the reviewers

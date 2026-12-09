@@ -719,6 +719,75 @@ def agy_run(cwd, prompt, model, effort):
     )
 
 
+def source_sections(source, diff):
+    """Interleave literal source with unchanged unified hunks, in file order."""
+    seen = set()
+    for block in re.split(r"\n(?=diff --git )", diff) if diff else ():
+        header, *hunks = re.split(r"\n(?=@@ )", block)
+        match = re.fullmatch(r"diff --git a/(.+) b/\1", header.split("\n", 1)[0])
+        if not match or match[1] in seen:
+            raise ValueError("Unrecognized diff")
+        name = match[1]
+        seen.add(name)
+        if name not in source:
+            # Deleted files have no post-image to deduplicate.
+            yield "diff", name, block
+            continue
+        yield "diff", name, header
+        lines = source[name].splitlines(keepends=True)
+        cursor = 0
+        for hunk in hunks:
+            title, *rows = hunk.split("\n")
+            m = re.fullmatch(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", title)
+            if not m:
+                raise ValueError("Unrecognized hunk")
+            count = int(m[2] or 1)
+            start = int(m[1]) - int(count != 0)
+            after = [s[1:] for s in rows if s.startswith((" ", "+"))]
+            expected = [s.removesuffix("\n") for s in lines[start : start + count]]
+            if (
+                start < cursor
+                or start > len(lines)
+                or len(after) != count
+                or after != expected
+            ):
+                raise ValueError("Hunk does not match frozen source")
+            if start > cursor:
+                yield "unchanged", name, "".join(lines[cursor:start])
+            yield "diff", name, hunk
+            cursor = start + count
+        if cursor < len(lines) or not hunks:
+            yield "source" if not hunks else "unchanged", name, "".join(lines[cursor:])
+    for name, text in source.items():
+        if name not in seen:
+            yield "source", name, text
+
+
+def render_material(evidence):
+    """Preserve canonical JSON when a compact rendering can't be verified."""
+    original = dump(evidence)
+    source = evidence.get("source")
+    if not source or any("\n" in path or "\r" in path for path in source):
+        return original
+    meta = {
+        k: v for k, v in evidence.items() if k not in ("source", "diff", "artifact")
+    }
+    parts = [
+        dump(meta),
+        "Files in order [section, path, characters]. Standard unified diff hunks appear in place between unchanged sections. Read context and + lines as current code. Minus lines were removed.",
+    ]
+    if "artifact" in evidence:
+        text = evidence["artifact"]
+        parts.extend((dump(["artifact", None, len(text)]), text))
+    try:
+        for kind, path, text in source_sections(source, evidence.get("diff", "")):
+            parts.extend((dump([kind, path, len(text)]), text))
+    except ValueError:
+        return original
+    rendered = "\n".join(parts)
+    return rendered if len(rendered.encode()) < len(original.encode()) else original
+
+
 def answer(peer, evidence, instruction):
     out = dict(peer)
     out["attempts"] = []
@@ -743,7 +812,7 @@ def answer(peer, evidence, instruction):
                 + " Cite paths and test behavior when relevant.\n"
                 + instruction
                 + "\nFROZEN MATERIAL\n"
-                + dump(material)
+                + render_material(material)
             )
             for attempt in range(2):
                 model = resolve(peer, cwd, bool(attempt))
@@ -962,7 +1031,7 @@ def record_metric(run, stage, **fields):
         log.write(dump(dict(stage=stage, **fields)) + "\n")
 
 
-def prepare(host, shortcut, data):
+def prepare(host, shortcut, data, *, summary=False):
     started = time.monotonic()
     mode, peers, flags = parse(host, shortcut)
     brief = data.get("brief")
@@ -1053,7 +1122,20 @@ def prepare(host, shortcut, data):
     result = dict(
         run=str(run), peers=peers, packet_sha256=digest(packet), guidance=guidance
     )
-    result["material"] = evidence
+    if summary:
+        result["scope"] = dict(
+            packet_bytes=size,
+            base_tree=evidence.get("base_tree"),
+            checks=evidence.get("checks", []),
+            files=list(evidence.get("source", {})),
+            changes=[
+                line
+                for line in evidence.get("diff", "").split("\n")
+                if line.startswith("diff --git ")
+            ],
+        )
+    else:
+        result["material"] = evidence
     return result
 
 
@@ -1149,7 +1231,7 @@ def stage(action, run, data):
             )
         started = time.monotonic()
         result = run_stage(action, run, data, json.load(f))
-        if action not in ("finish",):
+        if action not in ("finish", "material"):
             record_metric(run, action, seconds=round(time.monotonic() - started, 4))
         return result
 
@@ -1178,6 +1260,8 @@ def run_stage(action, run, data, state):
     if "checks" in evidence:
         validate_checks(evidence["checks"])
     screen_material(evidence)
+    if action == "material":
+        return evidence
     mode = state["mode"]
     if "table" in flags:
         require(
@@ -1479,6 +1563,7 @@ def main():
         "action",
         choices=[
             "prepare",
+            "material",
             "first",
             "rank",
             "score",
@@ -1486,6 +1571,11 @@ def main():
             "metrics",
             "finish",
         ],
+    )
+    p.add_argument(
+        "--summary",
+        action="store_true",
+        help="Return the prepared scope without echoing the evidence",
     )
     p.add_argument("--host", choices=TOOLS)
     p.add_argument("--shortcut")
@@ -1498,12 +1588,12 @@ def main():
     args = p.parse_args()
     data = (
         {}
-        if args.action in ("finish", "metrics")
+        if args.action in ("finish", "material", "metrics")
         else (load(args.input_file) if args.input_file else json.load(sys.stdin))
     )
     if args.action == "prepare":
         require(args.host and args.shortcut, "Supply the host and exact shortcut")
-        result = prepare(args.host, args.shortcut, data)
+        result = prepare(args.host, args.shortcut, data, summary=args.summary)
     else:
         require(args.run, "Supply --run")
         result = stage(args.action, args.run, data)
