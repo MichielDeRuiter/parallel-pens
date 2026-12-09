@@ -71,6 +71,8 @@ For prose, the host sends the question and scoped artifact. For code, it prepare
 
 All three tools have hosted independent reviews on macOS. In a separate eight-bug experiment, Luna retries and a mixed-model workflow each fixed seven bugs under hidden tests. The [results and costs](docs/experiments.md) explain the shared failure and the limits of that experiment.
 
+See the [eight-patch performance comparison](docs/review-performance.md) for measured token use, cost, latency, verified findings and misses.
+
 Bug reports, adapters, portability fixes and reproducible experiments are welcome. See [Contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).
 
 ## Uninstall
