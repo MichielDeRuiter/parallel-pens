@@ -535,6 +535,39 @@ def agy_model(rows, peer):
     return max(matches)[1]
 
 
+def usage_metrics(tool, record):
+    """Normalize only reported numeric fields. Cache and reasoning are subsets."""
+    raw = record.get("usage")
+    raw = raw if isinstance(raw, dict) else {}
+    fields = {
+        "input_tokens": "input_tokens",
+        "output_tokens": "output_tokens",
+        "cache_read_tokens": {
+            "codex": "cached_input_tokens",
+            "claude": "cache_read_input_tokens",
+        }.get(tool, "cache_read_tokens"),
+        "cache_write_tokens": "cache_creation_input_tokens"
+        if tool == "claude"
+        else "cache_write_input_tokens",
+        "reasoning_tokens": "thinking_tokens"
+        if tool == "antigravity"
+        else "reasoning_output_tokens",
+    }
+    counts = {
+        key: raw[src]
+        for key, src in fields.items()
+        if type(raw.get(src)) is int and raw[src] >= 0
+    }
+    if tool == "claude" and "input_tokens" in counts:
+        counts["input_tokens"] += counts.get("cache_read_tokens", 0) + counts.get(
+            "cache_write_tokens", 0
+        )
+    usd = record.get("total_cost_usd")
+    if type(usd) in (int, float) and 0 <= usd < math.inf:
+        counts["cost_usd"] = usd
+    return counts
+
+
 def invoke(peer, cwd, prompt, model):
     tool, effort = peer["tool"], peer["effort"]
     if tool == "codex":
@@ -598,7 +631,10 @@ def invoke(peer, cwd, prompt, model):
                 ),
                 None,
             )
-            return result.read_text().strip(), reported
+            completed = next(
+                e for e in reversed(events) if e.get("type") == "turn.completed"
+            )
+            return result.read_text().strip(), reported, usage_metrics(tool, completed)
     if tool == "claude":
         raw = captured(
             [
@@ -630,7 +666,7 @@ def invoke(peer, cwd, prompt, model):
             matching = [model for model in used if peer["family"] in model]
             candidates = matching or used
             reported = candidates[0] if len(candidates) == 1 else None
-        return record["result"], reported
+        return record["result"], reported, usage_metrics(tool, record)
     return agy_run(cwd, prompt, model, effort)
 
 
@@ -676,11 +712,16 @@ def agy_run(cwd, prompt, model, effort):
         "Antigravity turn incomplete",
     )
     init = next((e.get("init", {}) for e in events if e.get("event") == "init"), {})
-    return results[0]["response"], results[0].get("model") or init.get("model")
+    return (
+        results[0]["response"],
+        results[0].get("model") or init.get("model"),
+        usage_metrics("antigravity", results[0]),
+    )
 
 
 def answer(peer, evidence, instruction):
     out = dict(peer)
+    out["attempts"] = []
     try:
         with tempfile.TemporaryDirectory(prefix="peer-input-") as temp:
             cwd = Path(temp).resolve()
@@ -708,7 +749,23 @@ def answer(peer, evidence, instruction):
                 model = resolve(peer, cwd, bool(attempt))
                 out["requested_model"] = model
                 try:
-                    body, reported = invoke(peer, cwd, prompt, model)
+                    attempt_info = {
+                        "prompt_bytes": len(prompt.encode()),
+                        "family": peer["family"],
+                        "effort": peer["effort"],
+                    }
+                    if isinstance(model, str) and re.fullmatch(
+                        r"[a-zA-Z0-9._:/-]{1,128}", model
+                    ):
+                        attempt_info["requested_model"] = model
+                    out["attempts"].append(attempt_info)
+                    started = time.monotonic()
+                    try:
+                        body, reported, *usage = invoke(peer, cwd, prompt, model)
+                        if usage:
+                            attempt_info.update(usage[0])
+                    finally:
+                        attempt_info["seconds"] = round(time.monotonic() - started, 4)
                     require(body and body.strip(), "Empty reviewer answer")
                     if (
                         peer.get("pinned_model")
@@ -777,6 +834,10 @@ def responses(
         for job in concurrent.futures.as_completed(pending):
             index, checkpoint = pending[job]
             reply = job.result()
+            # Record freshly completed calls only, before merging partial retries.
+            for call in reply.pop("attempts", []):
+                if run:
+                    record_metric(run, phase, tool=peers[index]["tool"], **call)
             if review_rubric:
                 reply = merge_review(replies[index], reply, review_rubric)
                 replies[index] = reply
@@ -895,7 +956,14 @@ def first_prompt(mode, guidance, table):
     return prompt
 
 
+def record_metric(run, stage, **fields):
+    # The stage holds the run lock. Never log prompts, paths or responses here.
+    with (run / "metrics.jsonl").open("a") as log:
+        log.write(dump(dict(stage=stage, **fields)) + "\n")
+
+
 def prepare(host, shortcut, data):
+    started = time.monotonic()
     mode, peers, flags = parse(host, shortcut)
     brief = data.get("brief")
     require(
@@ -977,13 +1045,16 @@ def prepare(host, shortcut, data):
             first_prompt=first_prompt(mode, guidance, "table" in flags),
         ),
     )
-    return {
-        "run": str(run),
-        "peers": peers,
-        "packet_sha256": digest(dump(evidence)),
-        "material": evidence,
-        "guidance": guidance,
-    }
+    packet = dump(evidence)
+    size = len(packet.encode())
+    record_metric(
+        run, "prepare", seconds=round(time.monotonic() - started, 4), packet_bytes=size
+    )
+    result = dict(
+        run=str(run), peers=peers, packet_sha256=digest(packet), guidance=guidance
+    )
+    result["material"] = evidence
+    return result
 
 
 def decode_scores(body):
@@ -1069,7 +1140,18 @@ def stage(action, run, data):
             raise ValueError(
                 "Another stage is running. Wait for it to finish."
             ) from None
-        return run_stage(action, run, data, json.load(f))
+        if action == "metrics":
+            log = run / "metrics.jsonl"
+            return (
+                [json.loads(line) for line in log.read_text().splitlines()]
+                if log.exists()
+                else []
+            )
+        started = time.monotonic()
+        result = run_stage(action, run, data, json.load(f))
+        if action not in ("finish",):
+            record_metric(run, action, seconds=round(time.monotonic() - started, 4))
+        return result
 
 
 def run_stage(action, run, data, state):
@@ -1077,6 +1159,7 @@ def run_stage(action, run, data, state):
     if action == "finish":
         for name in (
             "state.json",
+            "metrics.jsonl",
             "host.json",
             "first.json",
             "dispute.json",
@@ -1393,7 +1476,16 @@ def judge_plans(
 def main():
     p = argparse.ArgumentParser()
     p.add_argument(
-        "action", choices=["prepare", "first", "rank", "score", "discuss", "finish"]
+        "action",
+        choices=[
+            "prepare",
+            "first",
+            "rank",
+            "score",
+            "discuss",
+            "metrics",
+            "finish",
+        ],
     )
     p.add_argument("--host", choices=TOOLS)
     p.add_argument("--shortcut")
@@ -1406,7 +1498,7 @@ def main():
     args = p.parse_args()
     data = (
         {}
-        if args.action == "finish"
+        if args.action in ("finish", "metrics")
         else (load(args.input_file) if args.input_file else json.load(sys.stdin))
     )
     if args.action == "prepare":

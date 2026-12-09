@@ -55,6 +55,10 @@ For code reviews the host can share up to five short test summaries with the ini
 
 These checks use the existing calls. A material disagreement with `discuss` adds one call per participating peer. Later local results inform the final recommendation outside the frozen ballots.
 
+## Time and token usage
+
+Before cleanup, `metrics --run RUN` returns stage durations and a row per external attempt with the tool, model family, effort, prompt bytes and available CLI usage. Cache counts are included in input, reasoning in output. Missing fields are unknown. Cached replies add no model calls. A stage can overlap other work, so adding its duration to each model’s time double counts. The host chat and its billing are outside this runner. `finish` deletes this run’s metrics along with the drafts.
+
 ## What goes to the reviewers
 
 For prose, the host sends the question and scoped artifact. For code, it prepares the chosen diff and relevant source, including unchanged files selected to explain behavior. Codex reads a disposable copy. The other peers receive the scoped text. Review the scope before using a private project. The runner screens for common credential patterns and excluded paths. It checks test summaries for sensitive fields and screens saved evidence again before retries. Keep sensitive data out of summaries. Each selected CLI uses your account and its provider's data and billing settings. A private temporary directory holds drafts and receipts until the host finishes the run.

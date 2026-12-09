@@ -28,7 +28,7 @@ Use the host's current model. Run the bundled Python script in the user's projec
 
 7. In the final answer for every `*plan` and `*review`, compare your recommendation with your frozen draft. Briefly say what reviewer input changed and cite the evidence for each material change, such as a requirement, source location or test result. For material disputes, state the claim, decisive evidence and resolution or remaining uncertainty. For code, distinguish observed results and their scope from checks still needed. A score or consensus alone cannot verify a fix. If reviewers replied and nothing material changed, say so in one sentence. If none replied, label the result host-only. Use the existing evidence with no extra model calls.
 
-   Report missing coverage, requested models and efforts, and any client-reported model IDs. Use “requested” where a client does not independently report its effective setting. Once copied into the answer, close the private run with `python3 ~/.agents/skills/cross-model/scripts/review.py finish --run RUN`. Also close abandoned runs when their material is no longer needed.
+   Report missing coverage, requested models and efforts, and any client-reported model IDs. Use “requested” where a client does not independently report its effective setting. For a requested usage or speed comparison, read `metrics --run RUN` before cleanup. Count only rows with `tool` as external attempts. Missing usage or cost is unknown. Once copied into the answer, close the private run with `python3 ~/.agents/skills/cross-model/scripts/review.py finish --run RUN`. Also close abandoned runs when their material is no longer needed.
 
 ## Model selection
 

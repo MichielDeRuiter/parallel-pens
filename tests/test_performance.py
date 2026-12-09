@@ -22,6 +22,57 @@ class PerformanceTests(unittest.TestCase):
         base.start()
         self.addCleanup(base.stop)
 
+    def test_usage_is_allowlisted_and_cache_and_reasoning_count_once(self):
+        cases = [
+            (
+                "claude",
+                {
+                    "input_tokens": 2,
+                    "cache_creation_input_tokens": 11,
+                    "cache_read_input_tokens": 3,
+                },
+                16,
+            ),
+            (
+                "antigravity",
+                {"input_tokens": 16, "cache_read_tokens": 3, "thinking_tokens": 4},
+                16,
+            ),
+            (
+                "codex",
+                {
+                    "input_tokens": 16,
+                    "cached_input_tokens": 3,
+                    "reasoning_output_tokens": 4,
+                },
+                16,
+            ),
+        ]
+        for tool, usage, total in cases:
+            metrics = review.usage_metrics(
+                tool,
+                {
+                    "usage": dict(usage, output_tokens=9, secret_detail="omit me"),
+                    "total_cost_usd": 0.012,
+                },
+            )
+            self.assertEqual(metrics["input_tokens"], total)
+            self.assertEqual(metrics["cache_read_tokens"], 3)
+            self.assertEqual(metrics["output_tokens"], 9)
+            self.assertEqual(metrics["cost_usd"], 0.012)
+            self.assertNotIn("secret_detail", metrics)
+        self.assertEqual(
+            review.usage_metrics(
+                "codex",
+                {
+                    "usage": {"input_tokens": -1, "output_tokens": False},
+                    "total_cost_usd": float("nan"),
+                },
+            ),
+            {},
+        )
+        self.assertEqual(review.usage_metrics("claude", {"usage": None}), {})
+
     def test_git_reads_are_batched_in_scope_and_fail_closed(self):
         def git(*args):
             return review.git(self.root, *args).decode().strip()
