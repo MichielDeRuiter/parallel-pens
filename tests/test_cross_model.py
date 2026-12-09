@@ -266,6 +266,22 @@ class WorkflowTests(unittest.TestCase):
                 "acceptance case" if mode == "plan" else "severity", prompts[0]
             )
 
+    def test_shared_skill_defers_requested_edits_until_after_review(self):
+        skill = (Path(review.__file__).resolve().parents[1] / "SKILL.md").read_text()
+        review_steps, implementation = skill.split(
+            "**Apply requested fixes after review.**"
+        )
+        self.assertLess(
+            review_steps.index("Keep the project read-only"),
+            review_steps.index("discuss --run"),
+        )
+        self.assertLess(
+            review_steps.index("discuss --run"), review_steps.index("score --run")
+        )
+        self.assertNotIn("before the edit", review_steps)
+        self.assertIn("Only if the user requested implementation", implementation)
+        self.assertIn("rerun the focused check and baseline tests", implementation)
+
     def test_first_prompt_is_frozen_before_drafting_and_reused_on_retry(self):
         for mode in ("plan", "review"):
             with self.subTest(mode=mode):
