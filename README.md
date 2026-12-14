@@ -33,6 +33,24 @@ Look for an actual Codex response and the host's explanation of what changed. A 
 
 To activate the same shortcuts in all three hosts, run `python3 install.py codex claude antigravity`. The installer links the skill into the selected hosts and appends a small marked dispatch rule to their personal instructions. It also creates the shared path `~/.agents/skills/cross-model`. Keep this checkout in place. To update, run `git pull --ff-only` in the checkout and start a new chat.
 
+## Review from Codex
+
+Run `python3 install.py codex` and answer **yes** when asked to enable the review server. Restart Codex once. In a project, describe the change and send `*review max discuss` on its own. Review the selected scope before approving a transfer. Check the result for two actual replies and the model IDs reported by the clients.
+
+The server needs Python 3.11+ and signed-in `claude` and `agy` clients in `~/.local/bin`, Homebrew, or a standard system binary directory. If the default Python is older, setup looks for a newer installed interpreter. It verifies the local server handshake and warns about missing clients. It makes no paid calls. DNS, local port permissions, account access and current model availability are checked during a live review.
+
+For an explicit opt-in, including a noninteractive install, run
+
+```sh
+python3 install.py codex --codex-review
+```
+
+With no terminal, setup leaves review server settings alone unless you pass this flag. Use `--no-codex-review` to skip the prompt. The installer registers `cross_model_reviewer` in a marked block in `config.toml` in your Codex home, with approval set to prompt. It preserves existing servers and stops if the managed block has been customized. Rerun setup after updates to refresh the versioned copy. To disable it, remove the marked Parallel Pens reviewer block and restart Codex.
+
+Only the standalone Codex `*review max discuss` shortcut uses this integration. If Codex cannot find it, restart the app and check that `review_max_discuss`, `discuss` and `finish` appear under `cross_model_reviewer`. Other hosts and shortcuts continue using their existing routes.
+
+The server runs as your local user, outside the project shell. Install only from a trusted checkout. Check the scope and approve each transfer in Codex. The server accepts a fresh local review ID, packet digest and byte count, and an independent draft. The draft stays local. Claude and Antigravity receive the frozen material using your accounts and may bill usage. They have no project tools. One optional discussion resends the packet with a neutral question. A failed local port or DNS check stops the request before dispatch. After a lost response, check usage before starting another review. The server and shell must share a user and temporary directory. Close the session after review. Unclosed tickets expire after 30 minutes and are cleaned up on the next call or normal shutdown.
+
 ## Commands
 
 For `*plan max discuss`, you can also send “Run it with *plan max discuss” or “Now actually *plan max discuss it”. A single fenced block also works.
@@ -102,4 +120,4 @@ Bug reports, adapters, portability fixes and reproducible experiments are welcom
 
 ## Uninstall
 
-In the selected hosts' rule files, remove the block between `<!-- cross-model-review -->` and `<!-- /cross-model-review -->`. The standard files are `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` and `~/.gemini/config/AGENTS.md`. Remove only this checkout's `cross-model` symlinks in the matching skills directories. Keep the shared `~/.agents/skills/cross-model` link while any host still uses the skill. Start fresh chats after removal.
+In the selected hosts' rule files, remove the block between `<!-- cross-model-review -->` and `<!-- /cross-model-review -->`. For the optional Codex review server, also remove its marked configuration block as described above. The standard files are `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` and `~/.gemini/config/AGENTS.md`. Remove only this checkout's `cross-model` symlinks in the matching skills directories. Keep the shared `~/.agents/skills/cross-model` link while any host still uses the skill. Start fresh chats after removal.

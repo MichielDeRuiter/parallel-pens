@@ -3,6 +3,9 @@ import argparse
 import fcntl
 import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 
 SOURCE = Path(__file__).resolve().parent / "skills/cross-model"
 HOSTS = {
@@ -45,11 +48,14 @@ def update_rule(existing, path):
     raise ValueError(f"Preserving a customized rule in {path}. Review it before installing.")
 
 
-def install(home, hosts):
+def install(home, hosts, *, codex_home=None):
     # Keep the runner entry point available from every host.
     directories = {".agents/skills"} | {HOSTS[h][0] for h in hosts}
     links = sorted(home / folder / "cross-model" for folder in directories)
-    rules = sorted({home / HOSTS[h][1] for h in hosts})
+    rules = sorted({
+        codex_home / "AGENTS.md" if h == "codex" and codex_home else home / HOSTS[h][1]
+        for h in hosts
+    })
     for link in links:
         if os.path.lexists(link) and not (link.is_symlink() and link.resolve() == SOURCE):
             raise ValueError(f"Another skill already occupies {link}.")
@@ -79,11 +85,66 @@ def install(home, hosts):
         print(f"Installed for {path}. Start a fresh chat.")
 
 
-if __name__ == "__main__":
+def wants_review(choice):
+    if choice is not None:
+        return choice
+    if not sys.stdin.isatty():
+        return False
+    print(
+        "Optional Codex integration for *review max discuss.\n"
+        "This registers a local server in Codex config.toml. It runs as you, outside "
+        "the project shell. With your approval, Claude and Antigravity receive "
+        "a selected review packet using your accounts. Usage may be billed.\n"
+        "Setup sends no review material. Other shortcuts stay unchanged."
+    )
+    try:
+        return input("Enable or update the review server? [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def review_python():
+    if sys.version_info >= (3, 11):
+        return sys.executable
+    for minor in range(14, 10, -1):
+        candidate = shutil.which(f"python3.{minor}")
+        if candidate:
+            return candidate
+    raise ValueError("The optional review server needs Python 3.11+. Run this installer with that interpreter.")
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hosts", choices=HOSTS, nargs="+")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--codex-review", action=argparse.BooleanOptionalAction, default=None,
+        help="Register the local Claude and Antigravity review server in Codex config.toml. "
+        "Prompts in a terminal and defaults to no change otherwise.",
+    )
+    args = parser.parse_args(argv)
+    if args.codex_review and "codex" not in args.hosts:
+        parser.error("--codex-review requires the codex host")
     try:
-        install(Path.home(), args.hosts)
+        enable = "codex" in args.hosts and wants_review(args.codex_review)
+        if enable:
+            python = review_python()
+        codex_home = None
+        if "codex" in args.hosts and os.environ.get("CODEX_HOME"):
+            codex_home = Path(os.environ["CODEX_HOME"]).expanduser()
+            if not codex_home.is_absolute():
+                raise ValueError("Use an absolute path for CODEX_HOME.")
+        install(Path.home(), args.hosts, codex_home=codex_home)
+        sys.stdout.flush()
+        if enable:
+            script = Path(__file__).resolve().with_name("install_review_mcp.py")
+            result = subprocess.run([python, "-I", "-S", "-B", str(script), "--install"])
+            if result.returncode:
+                parser.exit(1, "Skill installed. Review server setup failed. Check the message above.\n")
+        elif "codex" in args.hosts:
+            print("Review server settings unchanged. To opt in, run python3 install.py codex --codex-review")
     except (OSError, ValueError) as exc:
         parser.exit(1, f"Install: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
