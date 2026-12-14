@@ -39,11 +39,26 @@ To activate the same shortcuts in all three hosts, run `python3 install.py codex
 | --- | --- |
 | `*plan` | Independent plans from the host and the other two tools, followed by the host's combined plan. |
 | `*review` | Independent findings on the work under discussion and the evidence behind the host's conclusions. |
+| `*plan max` or `*review max` | The other two flagship families at `xhigh`. Your current chat supplies the host draft. |
 | `*review codex` | One external reviewer. Choose a tool other than the current host. |
 | `*plan table` | A rubric frozen before drafting. Reviewers rank anonymous plans, then score the originals and the synthesis together. |
 | `*review table` | Scores for the current work, followed by a separate blind comparison of proposed fixes. |
 | `*review discuss` | One additional discussion round when a disagreement could change the decision. |
 | `*plan auto` | Public benchmark evidence informs the choice of available models. |
+
+Send `*plan max discuss table` as the whole message. Each reviewer drafts independently. If a disagreement could change the plan, the reviewers discuss it before blind ranking and scoring. The final table includes the combined plan. The same flags work with `*review max`.
+
+| Current chat | External reviewers for `max` |
+|---|---|
+| Codex | Fable xhigh and Neon xhigh |
+| Claude Code | Astra xhigh and Neon xhigh |
+| Antigravity | Astra xhigh and Fable xhigh |
+
+The [model preferences](skills/cross-model/models.json) define the flagship families. Use `max` with `discuss` and/or `table`. Use a separate shortcut for an explicit reviewer or for benchmark-based selection with `auto`.
+
+**When models refresh.** The first shortcut that calls a reviewer after its 24-hour cache expires refreshes that provider’s catalog. Ordinary chat messages do not trigger a lookup. Codex and Antigravity use their signed-in CLI catalogs. Claude uses the current API IDs from Anthropic, requests an exact release and checks Claude Code’s response for that ID. Fable 5.2 is the configured minimum. A newer listed Fable is picked up on refresh. If a lookup fails or Claude Code cannot confirm the release, the other reviewer can still finish. Discussion and scoring keep the same judges within a run. Only `auto` consults benchmark rankings. [Anthropic model catalog](https://platform.claude.com/docs/en/models/overview)
+
+**Verified December 10, 2026.** Both shortcuts prepared the expected external pair through each of the three installed hosts’ skill paths. A live Codex-hosted `*plan max discuss table` fixture completed drafting, discussion, blind ranking and final scoring. Claude Code 2.1.341 reported `claude-fable-5-2` and Antigravity reported `gemini-4-neon-xhigh` in all four rounds. The final comparison included all three originals and the combined plan.
 
 You can combine selectors and flags, for example `*review codex xhigh table` from Claude Code. The [skill](skills/cross-model/SKILL.md) lists valid forms and the [model preferences](skills/cross-model/models.json) define default families. With two available peers, a plain run requests two external calls. A completed table requests six before retries or optional discussion.
 

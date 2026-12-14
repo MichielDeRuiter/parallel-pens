@@ -1,5 +1,7 @@
 {
   "default_effort": "high",
   "defaults": {"codex": "astra", "claude": "opus", "antigravity": "neon"},
+  "flagships": {"codex": "astra", "claude": "fable", "antigravity": "neon"},
+  "claude_minimum_versions": {"fable": "5.2"},
   "families": {"astra": "codex", "sol": "codex", "opus": "claude", "fable": "claude", "neon": "antigravity"}
 }

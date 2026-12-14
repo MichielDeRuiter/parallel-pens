@@ -18,6 +18,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from benchmarks import fetch
+
 PREFERENCES = json.loads(
     (Path(__file__).resolve().parents[1] / "models.json").read_text()
 )
@@ -104,26 +106,32 @@ def parse(host, shortcut):
             allow_effort = False
         else:
             require(
-                word in ("table", "auto", "discuss") and word not in flags,
+                word in ("table", "auto", "discuss", "max") and word not in flags,
                 "Unknown or misplaced argument",
             )
             flags.append(word)
             allow_effort = False
-    return (
-        words[0][1:],
-        peers
-        or [
-            dict(
-                tool=k,
-                family=v,
-                effort=PREFERENCES["default_effort"],
-                named_family=False,
+    use_max = "max" in flags
+    if use_max:
+        require(
+            not peers and "auto" not in flags,
+            "Combine max only with discuss or table",
+        )
+    if not peers:
+        families = PREFERENCES["flagships"] if use_max else TOOLS
+        for tool, family in families.items():
+            if tool == host:
+                continue
+            peer = dict(
+                tool=tool,
+                family=family,
+                effort="xhigh" if use_max else PREFERENCES["default_effort"],
+                named_family=use_max,
             )
-            for k, v in TOOLS.items()
-            if k != host
-        ],
-        flags,
-    )
+            if use_max:
+                peer["flagship"] = True
+            peers.append(peer)
+    return words[0][1:], peers, flags
 
 
 def git(root, *args, data=None):
@@ -439,11 +447,23 @@ def captured(args, cwd, data=None, timeout=480):
     return result.stdout
 
 
+def claude_catalog():
+    # Use the first-party API IDs in the current lineup, excluding older releases.
+    document = fetch("https://platform.claude.com/docs/en/models/overview.md")
+    section = re.search(r"^## Latest models\s*$([\s\S]*?)(?=^## |\Z)", document, re.M)
+    row = re.search(r"^\| Claude API ID \|(.+)$", section[1], re.M) if section else None
+    require(row, "Anthropic's latest-model catalog is missing its Claude API ID row")
+    return re.findall(r"`(claude-[a-z]+-\d+(?:-\d+)*)`", row[1])
+
+
 def catalog(tool, cwd, force=False):
     CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = CACHE / (tool + "-review-catalog.json")
-    if not force and path.is_file() and time.time() - path.stat().st_mtime < 86400:
-        return json.loads(path.read_text())
+    if not force and path.is_file() and 0 <= time.time() - path.stat().st_mtime < 86400:
+        try:
+            return json.loads(path.read_text())
+        except (ValueError, OSError):
+            pass
     if tool == "codex":
         data = json.loads(captured([exe(tool), "debug", "models"], cwd, timeout=50))
         models = {
@@ -453,6 +473,8 @@ def catalog(tool, cwd, force=False):
             for m in data["models"]
             if m.get("visibility") != "hide"
         }
+    elif tool == "claude":
+        models = claude_catalog()
     else:
         data = captured([exe(tool), "models"], cwd, timeout=50)
         models = [
@@ -467,10 +489,25 @@ def catalog(tool, cwd, force=False):
 
 def resolve(peer, cwd, force=False):
     tool, family = peer["tool"], peer["family"]
-    if peer.get("pinned_model") and not force:
+    if peer.get("pinned_model"):
         return peer["pinned_model"]
     if tool == "claude":
-        return family  # vendor's family alias
+        floor = PREFERENCES["claude_minimum_versions"].get(family, "0")
+        minimum = tuple(map(int, floor.split(".")))
+        matches = []
+        for model in catalog(tool, cwd, force):
+            match = re.fullmatch(
+                r"claude-" + re.escape(family) + r"-(\d+(?:-\d+)*)", model
+            )
+            if match:
+                version = tuple(map(int, match[1].split("-")))
+                if version >= minimum:
+                    matches.append((version, model))
+        require(
+            matches,
+            f"Current Anthropic catalog has no {family} release at or above {floor}",
+        )
+        return max(matches)[1]
     if tool == "codex":
         matches = [
             (tuple(int(v) for v in m.group(1).split(".")), model)
@@ -661,9 +698,16 @@ def invoke(peer, cwd, prompt, model):
         record = json.loads(raw)
         require(not record.get("is_error"), "Claude returned an error")
         reported = record.get("model")
+        used = list(record.get("modelUsage", {}))
+        matching = [
+            name for name in used if name.startswith("claude-" + peer["family"] + "-")
+        ]
+        if reported and matching:
+            require(
+                matching == [reported],
+                "Claude Code reported conflicting model IDs in its response and usage",
+            )
         if not reported:
-            used = list(record.get("modelUsage", {}))
-            matching = [model for model in used if peer["family"] in model]
             candidates = matching or used
             reported = candidates[0] if len(candidates) == 1 else None
         return record["result"], reported, usage_metrics(tool, record)
@@ -836,8 +880,20 @@ def answer(peer, evidence, instruction):
                     finally:
                         attempt_info["seconds"] = round(time.monotonic() - started, 4)
                     require(body and body.strip(), "Empty reviewer answer")
+                    exact_claude = peer["tool"] == "claude" and model.startswith(
+                        "claude-"
+                    )
+                    if exact_claude:
+                        require(
+                            reported,
+                            f"Claude Code did not confirm the requested model {model}",
+                        )
                     if (
-                        peer.get("pinned_model")
+                        (
+                            peer.get("pinned_model")
+                            or peer.get("flagship")
+                            or exact_claude
+                        )
                         and reported
                         and model != peer["family"]
                     ):

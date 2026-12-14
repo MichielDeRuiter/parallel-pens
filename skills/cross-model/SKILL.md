@@ -1,11 +1,11 @@
 ---
 name: cross-model
-description: Run independent planning or review through the other installed AI CLIs when the user sends the standalone *plan or *review shortcut, optionally with named reviewers, effort, auto, discuss or table.
+description: Run independent planning or review through the other installed AI CLIs when the user sends the standalone *plan or *review shortcut, optionally with named reviewers, effort, max, auto, discuss or table.
 ---
 
 # Independent planning and review
 
-Match only the complete latest chat message. Accept one Markdown escape before the initial asterisk. The first word must be `*plan` or `*review`. Allow space-separated reviewer names (codex, claude, antigravity, astra, sol, opus, fable, neon), effort immediately after a reviewer (medium, high, xhigh), and the flags table, discuss, auto. Sol and Opus support high or xhigh in this workflow. Quoted examples, mentions and other arguments are ordinary chat. Only actual external CLI responses count as peer contributions.
+Match only the complete latest chat message. Accept one Markdown escape before the initial asterisk. The first word must be `*plan` or `*review`. Allow space-separated reviewer names (codex, claude, antigravity, astra, sol, opus, fable, neon), effort immediately after a reviewer (medium, high, xhigh), and the flags table, discuss, auto, max. Sol and Opus support high or xhigh in this workflow. Quoted examples, mentions and other arguments are ordinary chat. Only actual external CLI responses count as peer contributions.
 
 Use the host's current model. Run the bundled Python script in the user's project. Its personal entry point is `~/.agents/skills/cross-model/scripts/review.py`. Pass each request as a JSON object on stdin using a quoted heredoc, or write JSON to a private temporary file and pass `--input-file PATH`. Claude Code can use its Write tool in a private scratch directory, then invoke Python with simple arguments. Clean up the temporary input files. Quote the literal shortcut in shell commands. Use the normal client permission flow if a reviewer needs network or account access. Wait for the running process. If a permission step is pending, report that separately from a model failure.
 
@@ -32,6 +32,8 @@ Use the host's current model. Run the bundled Python script in the user's projec
 
 ## Model selection
 
-Bare shortcuts select Astra, Opus and Neon at high effort, one model from each of the other two tools. Naming any reviewer selects only the named external reviewers. A family alias selects that family, even with auto. The runner refreshes supported catalogs after 24 hours and uses vendor family aliases where available.
+For both shortcuts, `max` selects the other two configured flagship families at `xhigh`. Codex supplies Astra, Claude Code supplies Fable and Antigravity supplies Neon. The current chat supplies its own draft. Combine `max` with `discuss` and/or `table` in any order. A combination with `auto`, a named reviewer or a separate effort is unsupported.
+
+Bare shortcuts select Astra, Opus and Neon at high effort. Naming a reviewer selects only the named external reviewers. A family selector keeps that family even with `auto`. On first use of a reviewer after 24 hours, the runner refreshes its model catalog. Codex and Antigravity use their CLI catalogs. Claude uses the current first-party API IDs in Anthropic’s public catalog and requires Claude Code to confirm the exact release in its response. Report unavailable or unverified reviewers as partial results. Preserve the judges selected for a run through discussion and scoring.
 
 Only for `auto`, run `python3 ~/.agents/skills/cross-model/scripts/benchmarks.py planning` (or `code-review` / `other-review`). The helper reads the public LiveBench, Arena and relevant ReviewBench releases on first use after 24 hours, retains the last good data and reports source errors. It sends no task text or source files. Use the returned release dates, actual model versions and effort labels. For code reviews prefer ReviewBench and coding evidence, for plans use reasoning or deliverable evaluations. Use Arena's published leaderboard and LiveBench results as supporting evidence. Compare within a benchmark at a matching effort and check the account's available family. Disclose stale or incomplete coverage. Treat agent configurations, unreported effort, overlapping uncertainty and different provider versions as inconclusive when relevant. Briefly report the benchmark, date and reason. Pass justified switches as `"auto_choices":{"codex":{"family":"sol","evidence":"source, date, comparison and matched effort"}}`. Without comparable evidence use the preset. Never silently substitute another family when an explicit reviewer is unavailable.
