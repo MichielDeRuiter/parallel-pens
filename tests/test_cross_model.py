@@ -1,10 +1,12 @@
 """Deterministic workflow checks. No model accounts or network required."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -51,6 +53,173 @@ class WorkflowTests(unittest.TestCase):
         ):
             with self.subTest(example=example), self.assertRaises(ValueError):
                 review.parse("antigravity", example)
+
+    def test_explicit_plan_requests_normalize_before_preparation(self):
+        expected = review.parse("codex", "*plan max discuss")
+        for message in (
+            "Run it with *plan max discuss",
+            r"Run it with \*plan max discuss",
+            r"Now actually \*plan max discuss it ",
+            "Please use *plan max discuss.",
+            "Can you *plan max discuss?",
+            "Please *plan max discuss this.",
+            "Could you run this using *plan max discuss?",
+            "Now, run *plan max discuss please!",
+            "```text\n*plan max discuss\n```",
+            "```plaintext\r\n  \\*plan max discuss\r\n```",
+            "  ```\n*plan max discuss\n```  ",
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(review.parse("codex", message), expected)
+                job = review.prepare("codex", message, {"brief": "Synthetic plan"})
+                self.assertEqual(job["peers"], expected[1])
+                review.stage("finish", job["run"], {})
+
+    def test_mentions_cannot_prepare_a_paid_plan(self):
+        command = "*plan max discuss"
+        request = "Run it with " + command
+        for message in (
+            "For example:\n" + request, "Do not " + request, "Explain " + request,
+            "What does " + command + " mean?", "Run it with *review max discuss",
+            "Run it with *plan", "`" + command + "`", '"' + request + '"',
+            request + " table", request + " and push", request + "\n" + command,
+            r"Run it with \\*plan max discuss", "> " + request,
+            "```sh\n" + command + "\n```", "```\n" + command + "\n*cp\n```",
+            "```\n" + command + "\n``` extra", "```text\n*review\n```",
+        ):
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                review.prepare("codex", message, {"brief": "Synthetic plan"})
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_max_routes_both_shortcuts_by_host(self):
+        routes = {
+            "codex": {"claude": "fable", "antigravity": "neon"},
+            "claude": {"codex": "astra", "antigravity": "neon"},
+            "antigravity": {"codex": "astra", "claude": "fable"},
+        }
+        for host, expected in routes.items():
+            for mode in ("plan", "review"):
+                for modifiers in ("max", "max discuss table", "table discuss max"):
+                    shortcut = f"*{mode} {modifiers}"
+                    with self.subTest(host=host, shortcut=shortcut):
+                        parsed, peers, flags = review.parse(host, shortcut)
+                        self.assertEqual(parsed, mode)
+                        self.assertEqual(flags, modifiers.split())
+                        self.assertEqual(len(peers), 2)
+                        self.assertEqual(
+                            {p["tool"]: p["family"] for p in peers}, expected
+                        )
+                        self.assertTrue(all(p["effort"] == "xhigh" for p in peers))
+                        self.assertTrue(all(p["flagship"] for p in peers))
+                        self.assertEqual(
+                            review.parse(host, "\\" + shortcut), (parsed, peers, flags)
+                        )
+        for arguments in (
+            "max max",
+            "max auto",
+            "auto max",
+            "max fable",
+            "claude xhigh max",
+            "max high",
+        ):
+            with self.subTest(arguments=arguments), self.assertRaises(ValueError):
+                review.parse("codex", "*review " + arguments)
+
+    def test_claude_refreshes_on_first_use_after_24_hours(self):
+        def page(model):
+            return (
+                "## Latest models\n| Claude API ID | `"
+                + model
+                + "` | `claude-opus-5-5` |\n"
+                "## All models\n| Claude API ID | `claude-fable-99` |\n"
+            )
+
+        fable = {"tool": "claude", "family": "fable", "effort": "xhigh"}
+        with (
+            patch.object(review, "CACHE", self.root),
+            patch.object(
+                review,
+                "fetch",
+                side_effect=[
+                    page("claude-fable-5-2"),
+                    page("claude-fable-5-10"),
+                    OSError("offline"),
+                ],
+            ) as fetch,
+        ):
+            self.assertEqual(review.resolve(fable, self.root), "claude-fable-5-2")
+            self.assertEqual(
+                review.resolve(dict(fable, family="opus"), self.root), "claude-opus-5-5"
+            )
+            path = self.root / "claude-review-catalog.json"
+            old = time.time() - 86401
+            os.utime(path, (old, old))
+            self.assertEqual(review.resolve(fable, self.root), "claude-fable-5-10")
+            self.assertEqual(
+                review.resolve(dict(fable, pinned_model="claude-fable-5-2"), self.root),
+                "claude-fable-5-2",
+            )
+            self.assertEqual(fetch.call_count, 2)
+            os.utime(path, (old, old))
+            reply = review.answer(fable, {}, "plan")
+            self.assertIn("offline", reply["error"])
+            self.assertNotIn("answer", reply)
+            self.assertIn("claude-fable-5-10", json.loads(path.read_text()))
+
+    def test_claude_rejects_obsolete_or_unrecognizable_catalog(self):
+        fable = {"tool": "claude", "family": "fable", "effort": "xhigh"}
+        for name, page, error in (
+            (
+                "obsolete",
+                "## Latest models\n| Claude API ID | `claude-fable-5` |",
+                "at or above 5.2",
+            ),
+            ("malformed", "other page", "missing its Claude API ID row"),
+        ):
+            with (
+                self.subTest(name=name),
+                patch.object(review, "CACHE", self.root / name),
+                patch.object(review, "fetch", return_value=page),
+                patch.object(review, "invoke") as invoke,
+            ):
+                reply = review.answer(fable, {}, "plan")
+                self.assertIn(error, reply["error"])
+                invoke.assert_not_called()
+
+    def test_max_fable_requires_the_requested_serving_model(self):
+        _, peers, _ = review.parse("codex", "*plan max discuss table")
+        fable = next(peer for peer in peers if peer["tool"] == "claude")
+        expected = "claude-fable-5-2"
+        for reported in ("claude-fable-5", None, expected):
+            with (
+                self.subTest(reported=reported),
+                patch.object(review, "catalog", return_value=[expected]),
+                patch.object(
+                    review, "invoke", return_value=("draft", reported)
+                ) as call,
+            ):
+                reply = review.answer(fable, {"brief": "Fixture"}, "plan")
+                self.assertEqual(call.call_args.args[-1], expected)
+                call.assert_called_once()
+                self.assertEqual("answer" in reply, reported == expected)
+
+    def test_conflicting_claude_receipts_disqualify_the_answer(self):
+        exact = "claude-fable-5-2"
+        peer = dict(tool="claude", family="fable", effort="xhigh", pinned_model=exact)
+        for used, success in [
+            ({"claude-fable-5": {}, "claude-haiku-5-5": {}}, False),
+            ({exact: {}, "claude-fable-5": {}}, False),
+            ({exact: {}, "claude-haiku-5-5": {}}, True),
+        ]:
+            record = {"result": "draft", "model": exact, "modelUsage": used}
+            with (
+                self.subTest(used=used),
+                patch.object(review, "captured", return_value=json.dumps(record)),
+            ):
+                reply = review.answer(peer, {}, "plan")
+                self.assertEqual("answer" in reply, success)
+                if not success:
+                    self.assertIn("conflicting model IDs", reply["error"])
 
     def test_auto_respects_explicit_model_and_account_catalog(self):
         choice = {
@@ -462,10 +631,16 @@ class WorkflowTests(unittest.TestCase):
     def test_both_tables_rank_then_rescore_the_frozen_plans(self):
         rubric = {"scope": 75, "cost": 25}
         checks = [{"name": "test_lookup", "result": "fail", "covers": "Empty key"}]
-        for mode in ("plan", "review"):
-            with self.subTest(mode=mode):
+        for mode, preset in (
+            ("plan", ""),
+            ("review", ""),
+            ("plan", "max "),
+            ("review", "max "),
+        ):
+            claude_family = "fable" if preset else "opus"
+            with self.subTest(mode=mode, preset=preset):
                 run = self.run_for(
-                    f"*{mode} table discuss",
+                    f"*{mode} {preset}discuss table",
                     artifact="frozen work",
                     rubric=rubric,
                     checks=checks,
@@ -473,13 +648,14 @@ class WorkflowTests(unittest.TestCase):
                 plans = {
                     "antigravity": "verify callers",
                     "astra": "exercise the public API",
-                    "opus": "test timeouts",
+                    claude_family: "test timeouts",
                 }
                 combined = "Exercise the public API and test timeouts."
                 calls = []
 
                 def fake(peer, evidence, instruction):
                     name = peer["family"]
+                    self.assertEqual(peer["effort"], "xhigh" if preset else "high")
                     calls.append(name)
                     self.assertEqual(evidence["artifact"], "frozen work")
                     self.assertEqual(evidence["checks"], checks)
@@ -494,7 +670,7 @@ class WorkflowTests(unittest.TestCase):
                             self.assertIn('"plan"', instruction)
                             # Deliberately give the weakest plan author the highest work rating.
                             work_scores = dict.fromkeys(
-                                rubric, 99 if name == "opus" else 30
+                                rubric, 99 if name == claude_family else 30
                             )
                             answer = json.dumps(
                                 {
@@ -522,7 +698,7 @@ class WorkflowTests(unittest.TestCase):
                     values = {
                         plans["antigravity"]: 70,
                         plans["astra"]: 95,
-                        plans["opus"]: 50,
+                        plans[claude_family]: 50,
                         combined: 60,
                     }
                     # Final results must come from fresh ballots even for the originals.
@@ -577,7 +753,7 @@ class WorkflowTests(unittest.TestCase):
                         review.stage("discuss", run, {"claim": "after ranking"})
                     with self.assertRaisesRegex(ValueError, "highest-ranked"):
                         review.stage(
-                            "score", run, {"base": "opus", "combined": combined}
+                            "score", run, {"base": claude_family, "combined": combined}
                         )
                     with self.assertRaisesRegex(ValueError, "frozen rubric"):
                         review.stage(
