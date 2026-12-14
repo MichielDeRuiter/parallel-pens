@@ -457,7 +457,11 @@ def exe(tool):
     )
 
 
-def captured(args, cwd, data=None, timeout=480):
+CLIENT_TIMEOUT = 480
+CODEX_REVIEW_TIMEOUT = 900
+
+
+def captured(args, cwd, data=None, timeout=CLIENT_TIMEOUT):
     result = subprocess.run(
         args, input=data or "", text=True, cwd=cwd, capture_output=True, timeout=timeout
     )
@@ -629,6 +633,7 @@ def usage_metrics(tool, record):
 
 def invoke(peer, cwd, prompt, model):
     tool, effort = peer["tool"], peer["effort"]
+    timeout = CODEX_REVIEW_TIMEOUT if peer.get("codex_review") else CLIENT_TIMEOUT
     if tool == "codex":
         args = [
             exe(tool),
@@ -716,6 +721,7 @@ def invoke(peer, cwd, prompt, model):
             ],
             cwd,
             prompt,
+            timeout=timeout,
         )
         record = json.loads(raw)
         require(not record.get("is_error"), "Claude returned an error")
@@ -733,10 +739,10 @@ def invoke(peer, cwd, prompt, model):
             candidates = matching or used
             reported = candidates[0] if len(candidates) == 1 else None
         return record["result"], reported, usage_metrics(tool, record)
-    return agy_run(cwd, prompt, model, effort)
+    return agy_run(cwd, prompt, model, effort, timeout=timeout)
 
 
-def agy_run(cwd, prompt, model, effort):
+def agy_run(cwd, prompt, model, effort, *, timeout=CLIENT_TIMEOUT):
     deny = [
         action + "(*)"
         for action in (
@@ -770,6 +776,7 @@ def agy_run(cwd, prompt, model, effort):
         ],
         cwd,
         message,
+        timeout=timeout,
     )
     events = [json.loads(line) for line in raw.splitlines() if line.startswith("{")]
     results = [e["result"] for e in events if e.get("event") == "result"]
@@ -938,6 +945,8 @@ def answer(peer, evidence, instruction):
                         raise
     except (TypeError, IndexError, AttributeError) as exc:
         out["error"] = f"Malformed {peer['tool']} CLI response: {exc}"[:700]
+    except subprocess.TimeoutExpired as exc:
+        out["error"] = f"Reviewer timed out after {exc.timeout} seconds"
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
         out["error"] = str(exc)[:700]
     return out

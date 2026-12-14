@@ -246,6 +246,9 @@ class Session:
                 path = Path(run) / "state.json"
                 state = review.load(path)
                 state["evidence"] = ev
+                # Only the server can opt into the longer per-client deadline.
+                for peer in state["peers"]:
+                    peer["codex_review"] = True
                 review.save_atomic(path, state)
                 first = review.stage("first", run, {"host_draft": args["host_draft"]})
                 if first["packet_sha256"] != digest:
@@ -253,6 +256,7 @@ class Session:
                         "Unexpected packet digest. Do not repeat the request."
                     )
                 first["peers"] = clean(first["peers"])
+                first["client_timeout_seconds"] = review.CODEX_REVIEW_TIMEOUT
                 if any(p.get("answer") for p in first["peers"]):
                     ticket = secrets.token_hex(16)
                     self.active[ticket] = (time.monotonic() + 1800, run, digest)
@@ -289,7 +293,7 @@ def dispatch(session, method, params):
         return dict(
             protocolVersion=version,
             capabilities={"tools": {}},
-            serverInfo={"name": "cross_model_reviewer", "version": "1.0.0"},
+            serverInfo={"name": "cross_model_reviewer", "version": "1.1.0"},
         )
     if method == "ping":
         return {}

@@ -83,6 +83,7 @@ class Tests(unittest.TestCase):
         )
 
     def fake(self, args, cwd, data=None, **kw):
+        self.assertEqual(kw["timeout"], 900)
         self.assertFalse(list(cwd.iterdir()))
         client = Path(args[0]).name
         model = args[args.index("--model") + 1]
@@ -173,8 +174,30 @@ class Tests(unittest.TestCase):
         self.assertEqual(result["packet_sha256"], self.first["packet_sha256"])
         self.session.call("finish", {"ticket": result["ticket"]})
 
+    def test_timeout_is_bounded_and_does_not_resend(self):
+        def timeout(args, cwd, data, **kwargs):
+            self.assertEqual(kwargs["timeout"], 900)
+            raise subprocess.TimeoutExpired(["hidden" * 200], kwargs["timeout"])
+
+        with patch.object(p.review, "captured", side_effect=timeout) as client:
+            result = self.run_first()
+        self.assertEqual(client.call_count, 2)
+        self.assertEqual([row["failure"] for row in result["peers"]], ["Timeout"] * 2)
+        self.assertNotIn("hidden", str(result))
+        self.assertNotIn("ticket", result)
+        with self.assertRaises(p.Rejected):
+            self.run_first()
+
+    def test_normal_clients_retain_original_timeout(self):
+        for peer in self.job["peers"]:
+            with patch.object(p.review, "captured", side_effect=OSError) as client:
+                with self.assertRaises(OSError):
+                    p.review.invoke(peer, Path.cwd(), "fixture", "fixture")
+                self.assertEqual(client.call_args.kwargs["timeout"], 480)
+
     def test_discussion(self):
         result = self.run_first()
+        self.assertEqual(result["client_timeout_seconds"], 900)
         self.assertEqual(
             [x["reported_model"] for x in result["peers"]],
             ["claude-fable-5-2", "gemini-4-neon-xhigh"],
