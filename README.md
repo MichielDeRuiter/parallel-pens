@@ -35,6 +35,16 @@ To activate the same shortcuts in all three hosts, run `python3 install.py codex
 
 ## Commands
 
+For `*plan max discuss`, you can also send “Run it with *plan max discuss” or “Now actually *plan max discuss it”. A single fenced block also works.
+
+```text
+*plan max discuss
+```
+
+Use three backticks with no label, `text`, or `plaintext`. An escaped asterisk works too. Send the request by itself. Quoted examples, inline code, negations and messages with extra instructions stay inactive. These forms use the same reviewers and approval flow as the plain command. Other shortcuts still require a standalone command.
+
+For an existing installation, rerun `python3 install.py codex` after updating, choosing the hosts you use, then start a fresh chat. The installer upgrades its original rule and preserves custom instructions.
+
 | Whole message | What you get |
 | --- | --- |
 | `*plan` | Independent plans from the host and the other two tools, followed by the host's combined plan. |

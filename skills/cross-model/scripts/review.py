@@ -76,8 +76,30 @@ def screen_material(value):
             screen_material(item)
 
 
+# Restrict the two chat wrappers to this preset. Never search a transcript
+# for a substring that could authorize a paid call.
+PLAN_DISCUSS = "*plan max discuss"
+PLAN_TOKEN = r"\\?\*plan max discuss"
+FENCED_PLAN = re.compile(
+    rf"```(?:text|plaintext)?[ \t]*\r?\n[ \t]*{PLAN_TOKEN}[ \t]*\r?\n[ \t]*```"
+)
+REQUESTED_PLAN = re.compile(
+    r"(?i:(?:now,? )?(?:can you |could you |would you )?(?:please )?(?:actually )?)"
+    rf"(?:(?i:run (?:it|this|that) (?:with|using)|use|run) {PLAN_TOKEN}"
+    rf"|{PLAN_TOKEN}(?: (?i:it|this|that))?)"
+    r"(?i:,? please)?[.!?]?"
+)
+
+
+def normalize_shortcut(message):
+    text = message.strip()
+    if FENCED_PLAN.fullmatch(text) or REQUESTED_PLAN.fullmatch(text):
+        return PLAN_DISCUSS
+    return text[1:] if text.startswith("\\*") else text
+
+
 def parse(host, shortcut):
-    words = shortcut.strip().replace("\\*", "*", 1).split(" ")
+    words = normalize_shortcut(shortcut).split(" ")
     require(words[0] in ("*review", "*plan"), "Unknown shortcut")
     peers, flags = [], []
     allow_effort = False

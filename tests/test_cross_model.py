@@ -54,6 +54,43 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(example=example), self.assertRaises(ValueError):
                 review.parse("antigravity", example)
 
+    def test_explicit_plan_requests_normalize_before_preparation(self):
+        expected = review.parse("codex", "*plan max discuss")
+        for message in (
+            "Run it with *plan max discuss",
+            r"Run it with \*plan max discuss",
+            r"Now actually \*plan max discuss it ",
+            "Please use *plan max discuss.",
+            "Can you *plan max discuss?",
+            "Please *plan max discuss this.",
+            "Could you run this using *plan max discuss?",
+            "Now, run *plan max discuss please!",
+            "```text\n*plan max discuss\n```",
+            "```plaintext\r\n  \\*plan max discuss\r\n```",
+            "  ```\n*plan max discuss\n```  ",
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(review.parse("codex", message), expected)
+                job = review.prepare("codex", message, {"brief": "Synthetic plan"})
+                self.assertEqual(job["peers"], expected[1])
+                review.stage("finish", job["run"], {})
+
+    def test_mentions_cannot_prepare_a_paid_plan(self):
+        command = "*plan max discuss"
+        request = "Run it with " + command
+        for message in (
+            "For example:\n" + request, "Do not " + request, "Explain " + request,
+            "What does " + command + " mean?", "Run it with *review max discuss",
+            "Run it with *plan", "`" + command + "`", '"' + request + '"',
+            request + " table", request + " and push", request + "\n" + command,
+            r"Run it with \\*plan max discuss", "> " + request,
+            "```sh\n" + command + "\n```", "```\n" + command + "\n*cp\n```",
+            "```\n" + command + "\n``` extra", "```text\n*review\n```",
+        ):
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                review.prepare("codex", message, {"brief": "Synthetic plan"})
+        self.assertEqual(list(self.root.iterdir()), [])
+
     def test_max_routes_both_shortcuts_by_host(self):
         routes = {
             "codex": {"claude": "fable", "antigravity": "neon"},

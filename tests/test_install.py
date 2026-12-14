@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from install import HOSTS, RULE, SOURCE, install
+from install import HOSTS, ORIGINAL_RULE, RULE, SOURCE, install
 
 
 class InstallationTests(unittest.TestCase):
@@ -19,6 +19,24 @@ class InstallationTests(unittest.TestCase):
                 content = (home / rule).read_bytes()
                 self.assertTrue(content.startswith(b"Existing rules\r\n"))
                 self.assertEqual(content.count(RULE.encode()), 1)
+
+    def test_upgrade_only_the_stock_rule_and_keep_surrounding_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            path = home / HOSTS["codex"][1]
+            path.parent.mkdir(parents=True)
+            for end in ("\n", "\r\n"):
+                def document(rule):
+                    return ("Before\r\n" + rule.replace("\n", end) + "After").encode()
+                path.write_bytes(document(ORIGINAL_RULE))
+                install(home, ["codex"])
+                install(home, ["codex"])
+                self.assertEqual(path.read_bytes(), document(RULE))
+            for rule in (ORIGINAL_RULE.replace("standalone", "custom"), RULE + RULE):
+                path.write_bytes(rule.encode())
+                with self.assertRaises(ValueError):
+                    install(home, ["codex"])
+                self.assertEqual(path.read_bytes(), rule.encode())
 
     def test_conflicting_skill_stops_before_modifying_host_rules(self):
         with tempfile.TemporaryDirectory() as directory:

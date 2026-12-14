@@ -1,11 +1,16 @@
 ---
 name: cross-model
-description: Run independent planning or review through the other installed AI CLIs when the user sends the standalone *plan or *review shortcut, optionally with named reviewers, effort, max, auto, discuss or table.
+description: Run independent planning or review through the other installed AI CLIs when the user explicitly requests *plan max discuss or sends a standalone *plan or *review shortcut, optionally with named reviewers, effort, max, auto, discuss or table.
 ---
 
 # Independent planning and review
 
-Match only the complete latest chat message. Accept one Markdown escape before the initial asterisk. The first word must be `*plan` or `*review`. Allow space-separated reviewer names (codex, claude, antigravity, astra, sol, opus, fable, neon), effort immediately after a reviewer (medium, high, xhigh), and the flags table, discuss, auto, max. Sol and Opus support high or xhigh in this workflow. Quoted examples, mentions and other arguments are ordinary chat. Only actual external CLI responses count as peer contributions.
+Match the entire latest user message after trimming whitespace. Normalize only these extra forms to `*plan max discuss` before matching or choosing a host integration.
+
+- A single triple-backtick block with just that command on its own line. Allow no label, `text` or `plaintext`.
+- An explicit request such as “Run it with *plan max discuss”, “Please use *plan max discuss” or “Now actually *plan max discuss it”. The runner's `normalize_shortcut` defines the accepted wording. For a sentence, validate the complete trimmed message with that function before treating it as the plain shortcut. Never extract a command from arbitrary text.
+
+Allow a single Markdown escape before the asterisk in every form. Keep examples, negations, quotations, inline code, additional commands and other fences inactive. Preserve approval before sharing any material. After normalization the first word must be `*plan` or `*review`. Allow space-separated reviewer names (codex, claude, antigravity, astra, sol, opus, fable, neon), effort immediately after a reviewer (medium, high, xhigh), and the flags table, discuss, auto, max. Sol and Opus support high or xhigh in this workflow. Quoted examples, mentions and other arguments are ordinary chat. Only actual external CLI responses count as peer contributions.
 
 Use the host's current model. Run the bundled Python script in the user's project. Its personal entry point is `~/.agents/skills/cross-model/scripts/review.py`. Pass each request as a JSON object on stdin using a quoted heredoc, or write JSON to a private temporary file and pass `--input-file PATH`. Claude Code can use its Write tool in a private scratch directory, then invoke Python with simple arguments. Clean up the temporary input files. Quote the literal shortcut in shell commands. Use the normal client permission flow if a reviewer needs network or account access. Wait for the running process. If a permission step is pending, report that separately from a model failure.
 
