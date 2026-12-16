@@ -9,7 +9,7 @@ Parallel Pens combines independent perspectives from Google, OpenAI, and Anthrop
 
 Type `*plan` or `*review` in Antigravity, Codex, or Claude Code. All three draft independently. Your assistant combines the strongest ideas and explains what changed and why.
 
-![Antigravity, Codex, and Claude Code each draw a separate line that weaves into one shared checklist.](docs/brand/three-perspectives.webp)
+![Antigravity, Codex, and Claude Code each draw a separate line that weaves into one shared checklist.](docs/brand/three-perspectives-equal-type.webp)
 
 Public beta, tested on macOS. The workflow and model preferences live in this repository. Each host uses the same [Agent Skill](skills/cross-model/SKILL.md). You can change providers, review with just one peer, or use the instructions independently of a plugin marketplace.
 

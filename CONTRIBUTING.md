@@ -8,6 +8,10 @@ Fork this repository, make a branch and open a pull request against `main`. Incl
 python3 -B -m unittest discover -s tests
 ```
 
-The suite uses local fixtures and runs on pull requests. For changes to a CLI adapter, also report which live host → reviewer route you exercised, which model you requested, and which ID the CLI returned. Live reviews use the contributor's own account.
+The suite uses local fixtures. Open a draft PR for early CI. Each update replaces any unfinished run for that PR. GitHub also tests pushes to `main` and tags matching `v*`.
+
+Merging into `main` requires an up-to-date PR and a passing `tests` check. No human approval is required.
+
+For changes to a CLI adapter, also report which live host → reviewer route you exercised, which model you requested, and which ID the CLI returned. Live reviews use the contributor's own account.
 
 Keep shared behavior in `skills/cross-model/` and host-specific invocation in the runner's adapters. Preserve independent first drafts and keep runnable verification evidence distinct from model scores. Contributions are distributed under the repository's MIT license.
