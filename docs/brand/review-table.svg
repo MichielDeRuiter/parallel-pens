@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 528" width="1000" height="528" role="img" aria-labelledby="title description">
+  <title id="title">*review table — proposed fixes for file uploads</title>
+  <desc id="description">Illustrative scores out of 100. Antigravity scores 82, Codex 84, Claude Code 80 and the combined plan 96. The combined plan trades simplicity for better coverage of upload failures.</desc>
+  <style>
+    text { font-family: "Helvetica Neue", Arial, sans-serif; fill: #191918; text-anchor: middle; font-size: 25px; font-variant-numeric: tabular-nums; }
+    .left { text-anchor: start; }
+    .muted { fill: #635e56; font-size: 21px; }
+    .head { font-weight: 700; font-size: 22px; }
+    .light { fill: #fffaf2; }
+    .total { font-size: 42px; font-weight: 700; }
+    .bar { stroke-width: 8; stroke-linecap: round; }
+  </style>
+  <rect width="1000" height="528" rx="20" fill="#fdf7ee"/>
+  <rect x="26" y="24" width="202" height="48" rx="10" fill="#191918"/>
+  <text x="127" y="56" class="light" style="font: bold 23px monospace">*review table</text>
+  <text x="248" y="57" class="left" style="font-weight:700;font-size:28px">Upload safety</text>
+  <text x="973" y="55" class="muted" style="text-anchor:end">Illustrative scores out of 100</text>
+
+  <rect x="795" y="93" width="187" height="417" rx="14" fill="#1a2424"/>
+  <g class="bar" fill="none">
+    <path stroke="#2169dd" d="M341 105h96"/>
+    <path stroke="#00968e" d="M500 105h96"/>
+    <path stroke="#ef5b23" d="M657 105h96"/>
+    <path stroke="#5797ff" d="M839 105h25"/>
+    <path stroke="#39caba" d="M876 105h25"/>
+    <path stroke="#ff8653" d="M913 105h25"/>
+  </g>
+  <g transform="translate(0 144)">
+    <text class="head left" x="28">Criterion</text>
+    <text class="head" x="247">Weight</text>
+    <text class="head" x="389">Antigravity</text>
+    <text class="head" x="548">Codex</text>
+    <text class="head" x="705">Claude Code</text>
+    <text class="head light" x="889">Combined plan</text>
+  </g>
+  <path stroke="#dad4c9" d="M26 164H795 M26 225H795 M26 286H795 M26 347H795 M26 408H795"/>
+  <path stroke="#495251" d="M795 164H982 M795 225H982 M795 286H982 M795 347H982 M795 408H982"/>
+
+  <g id="integrity" transform="translate(0 203)">
+    <text class="left" x="28">Data integrity</text>
+    <text class="muted" x="247">40%</text>
+    <text x="389">99</text><text x="548">80</text><text x="705">74</text><text class="light" x="889">98</text>
+  </g>
+  <g id="retries" transform="translate(0 264)">
+    <text class="left" x="28">Safe retries</text>
+    <text class="muted" x="247">30%</text>
+    <text x="389">67</text><text x="548">97</text><text x="705">71</text><text class="light" x="889">97</text>
+  </g>
+  <g id="coverage" transform="translate(0 325)">
+    <text class="left" x="28">Test coverage</text>
+    <text class="muted" x="247">20%</text>
+    <text x="389">69</text><text x="548">70</text><text x="705">98</text><text class="light" x="889">98</text>
+  </g>
+  <g id="simplicity" transform="translate(0 386)">
+    <text class="left" x="28">Simplicity</text>
+    <text class="muted" x="247">10%</text>
+    <text x="389">85</text><text x="548">89</text><text x="705">95</text><text class="light" x="889">81</text>
+  </g>
+  <g id="weighted" transform="translate(0 465)">
+    <text class="left" x="28" style="font-weight:700">Weighted average</text>
+    <text class="total" x="389">82</text><text class="total" x="548">84</text><text class="total" x="705">80</text><text class="total light" x="889">96</text>
+  </g>
+  <g class="bar" fill="none">
+    <path stroke="#e5dfd4" d="M329 488h120 M488 488h120 M645 488h120"/>
+    <path stroke="#495251" d="M829 488h120"/>
+    <path stroke="#2169dd" d="M329 488h98.4"/>
+    <path stroke="#00968e" d="M488 488h100.8"/>
+    <path stroke="#ef5b23" d="M645 488h96"/>
+    <path stroke="#57dbbd" d="M829 488h115.2"/>
+  </g>
+</svg>

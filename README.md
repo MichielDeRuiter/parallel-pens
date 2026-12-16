@@ -37,6 +37,14 @@ Look for an actual Codex response and the host's explanation of what changed. A 
 
 To activate the same shortcuts in all three hosts, run `python3 install.py codex claude antigravity`. The installer links the skill into the selected hosts and appends a small marked dispatch rule to their personal instructions. It also creates the shared path `~/.agents/skills/cross-model`. Keep this checkout in place. To update, run `git pull --ff-only` in the checkout and start a new chat.
 
+## Compare proposed fixes
+
+With all three tools available, send `*review table` for the upload policy above. Reviewers score the current policy separately. In the final round, they score the three proposed fixes and the combined plan using the same weights, without seeing who wrote each one.
+
+![Illustrative upload safety scores out of 100. Antigravity scores 82, Codex 84, Claude Code 80 and the combined plan 96.](docs/brand/review-table.svg)
+
+In this example, Codex proposes retrying uploads without creating duplicates. The combined plan adds Antigravity’s checksum verification and Claude Code’s tests for interrupted uploads. The extra check adds complexity, but it keeps the local file safe if the uploaded copy is incomplete.
+
 ## Review from Codex
 
 Run `python3 install.py codex` and answer **yes** when asked to enable the review server. Restart Codex once. In a project, describe the change and send `*review max discuss` on its own. Review the selected scope before approving a transfer. Check the result for two actual replies and the model IDs reported by the clients.
