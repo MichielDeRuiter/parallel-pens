@@ -5,7 +5,11 @@
   <img src="docs/brand/parallel-pens.png" width="128" height="128" alt="Two fountain pens drawing parallel lines">
 </picture>
 
-Ask for an independent plan or a second opinion from the coding assistants you already use. Type `*plan` or `*review` in Codex, Claude Code, or Antigravity. Your assistant and the selected peers draft independently. The host saves its view before seeing their answers and tells you what changed and why.
+Parallel Pens combines independent perspectives from Google, OpenAI, and Anthropic into one plan or code review.
+
+Type `*plan` or `*review` in Antigravity, Codex, or Claude Code. All three draft independently. Your assistant combines the strongest ideas and explains what changed and why.
+
+![Antigravity, Codex, and Claude Code each draw a separate line that weaves into one shared checklist.](docs/brand/three-perspectives.webp)
 
 Public beta, tested on macOS. The workflow and model preferences live in this repository. Each host uses the same [Agent Skill](skills/cross-model/SKILL.md). You can change providers, review with just one peer, or use the instructions independently of a plugin marketplace.
 
