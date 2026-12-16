@@ -8,7 +8,7 @@ Fork this repository, make a branch and open a pull request against `main`. Incl
 python3 -B -m unittest discover -s tests
 ```
 
-The suite uses local fixtures. Open a draft PR for early CI. Each update replaces any unfinished run for that PR. GitHub also tests pushes to `main` and tags matching `v*`.
+The suite uses local fixtures. Open a draft PR for early CI. Each new revision replaces any unfinished run for that PR. Merging into `main` does not repeat the suite. Pushing a release tag matching `v*` still runs it.
 
 Merging into `main` requires an up-to-date PR and a passing `tests` check. No human approval is required.
 
