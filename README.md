@@ -14,7 +14,7 @@ Public beta, tested on macOS. The workflow and model preferences live in this re
 For a first run, use Claude Code as your host and Codex as the reviewer. You'll need Git, Python 3.10+ and signed-in installations of both CLIs (`claude` and `codex`). For Antigravity, use its signed-in `agy` CLI. The account must have access to the requested reviewer model. With both CLIs ready, installation needs no Python packages.
 
 ```sh
-git clone https://github.com/MichielDeRuiter/parallel-pens.git
+git clone https://github.com/ParallelPens/parallel-pens.git
 cd parallel-pens
 python3 install.py claude
 ```
