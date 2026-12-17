@@ -1,5 +1,5 @@
-__pycache__/
-*.pyc
 .DS_Store
-.venv/
 .env
+/parallel-pens
+/parallel-pens.exe
+/dist/

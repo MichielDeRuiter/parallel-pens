@@ -11,17 +11,25 @@ Type `*plan` or `*review` in Antigravity, Codex, or Claude Code. All three draft
 
 ![Antigravity, Codex, and Claude Code each draw a separate line that weaves into one shared checklist.](docs/brand/three-perspectives-equal-type.webp)
 
-Public beta, tested on macOS. The workflow and model preferences live in this repository. Each host uses the same [Agent Skill](skills/cross-model/SKILL.md). You can change providers, review with just one peer, or use the instructions independently of a plugin marketplace.
+The Go executable includes the shared [Agent Skill](skills/cross-model/SKILL.md), the model preferences and the installer. Use the signed-in CLIs for the hosts and reviewers you choose. Code reviews also need Git. See the [verification record](docs/go-verification.md) for tested platforms and known limits.
+
+## Install
+
+Use a trusted build for your OS and processor. For a local build from this checkout use Go 1.25 or later. Once built, the executable runs independently of the checkout and compiler.
+
+```sh
+go build -trimpath -o parallel-pens .
+./parallel-pens doctor
+./parallel-pens install codex claude antigravity --codex-plan --codex-review
+```
+
+Select only the hosts you use. For example, `./parallel-pens install claude` installs just the Claude Code workflow. On macOS and Linux, add `--link` to put the command in `~/.local/bin`. Restart hosts to load their new instructions. The two optional Codex flags configure prompted planning and review services.
+
+**Switching from the Python beta?** Finish open jobs there first. Add `--migrate` to the install command for a recognized installation. Keep the old checkout and server directories for rollback. Follow the [installation and recovery guide](docs/go-guide.md) for signature checks, upgrades and conflicts.
 
 ## Try one review
 
-For a first run, use Claude Code as your host and Codex as the reviewer. You'll need Git, Python 3.10+ and signed-in installations of both CLIs (`claude` and `codex`). For Antigravity, use its signed-in `agy` CLI. The account must have access to the requested reviewer model. With both CLIs ready, installation needs no Python packages.
-
-```sh
-git clone https://github.com/ParallelPens/parallel-pens.git
-cd parallel-pens
-python3 install.py claude
-```
+Use Claude Code as your host and Codex as the reviewer. Sign in to both clients (`claude` and `codex`). Antigravity uses `agy`. Each account needs access to the requested model.
 
 Start a **fresh Claude Code chat**, in any project. Send this first:
 
@@ -35,8 +43,6 @@ Then send the following as a message on its own:
 
 Look for an actual Codex response and the host's explanation of what changed. A useful finding for this example is that deletion should follow confirmation of a successful, complete upload. The host reports unavailable reviewers and any partial result. One named reviewer costs one external model call for a successful plain review.
 
-To activate the same shortcuts in all three hosts, run `python3 install.py codex claude antigravity`. The installer links the skill into the selected hosts and appends a small marked dispatch rule to their personal instructions. It also creates the shared path `~/.agents/skills/cross-model`. Keep this checkout in place. To update, run `git pull --ff-only` in the checkout and start a new chat.
-
 ## Compare proposed fixes
 
 With all three tools available, send `*review table` for the upload policy above. Reviewers score the current policy separately. In the final round, they score the three proposed fixes and the combined plan using the same weights, without seeing who wrote each one.
@@ -47,33 +53,30 @@ In this example, Codex proposes retrying uploads without creating duplicates. Th
 
 ## Review from Codex
 
-Run `python3 install.py codex` and answer **yes** when asked to enable the review server. Restart Codex once. In a project, describe the change and send `*review max discuss` on its own. Review the selected scope before approving a transfer. Check the result for two actual replies and the model IDs reported by the clients.
+After installing both optional services, restart Codex. Describe the change and send `*review max discuss` on its own or include the scope in the same request. Check the selected scope before approving any transfer. The Go service shows the recipients, evidence and possible charges. Look for two independent answers and check which models the clients confirmed.
 
-The server needs Python 3.11+ and signed-in `claude` and `agy` clients in `~/.local/bin`, Homebrew, or a standard system binary directory. If the default Python is older, setup looks for a newer installed interpreter. It verifies the local server handshake and warns about missing clients. It makes no paid calls. DNS, local port permissions, account access and current model availability are checked during a live review.
+In prompted mode the native Codex services handle the exact max discussion shortcuts. Other commands use the executable directly. With a restricted agent on macOS, `--desktop` shows an approval window for a file selection or transfer. A user-operated terminal supports the same workflow.
 
-For an explicit opt-in, including a noninteractive install, run
+### Full access
 
-```sh
-python3 install.py codex --codex-review
-```
-
-With no terminal, setup leaves review server settings alone unless you pass this flag. Use `--no-codex-review` to skip the prompt. The installer registers `cross_model_reviewer` in a marked block in `config.toml` in your Codex home, with approval set to prompt. It preserves existing servers and stops if the managed block has been customized. Rerun setup after updates to refresh the versioned copy. To disable it, remove the marked Parallel Pens reviewer block and restart Codex.
-
-Only the standalone Codex `*review max discuss` shortcut uses this integration. If Codex cannot find it, restart the app and check that `review_max_discuss`, `discuss` and `finish` appear under `cross_model_reviewer`. Other hosts and shortcuts continue using their existing routes.
-
-The server runs as your local user, outside the project shell. Install only from a trusted checkout. Check the scope and approve each transfer in Codex. The server accepts a fresh local review ID, packet digest and byte count, and an independent draft. The draft stays local. Claude and Antigravity receive the frozen material using your accounts and may bill usage. They have no project tools. One optional discussion resends the packet with a neutral question. A failed local port or DNS check stops the request before dispatch. Each client has up to 15 minutes to respond to a Codex review or discussion. Other shortcuts keep the eight-minute limit. A timeout can still incur charges. Check usage before starting another review. The server and shell must share a user and temporary directory. Close the session after review. Unclosed tickets expire after 30 minutes and are cleaned up on the next call or normal shutdown.
+The default for Full access is display-only. To trust the agent on this machine with scoped file reads and potentially billed plan and review calls, run `parallel-pens update --trust-full-access` using your installed executable. Check `parallel-pens doctor` for `active_mode` equal to `trusted-full-access` in a Full access shell. This mode uses the Go CLI without separate Parallel Pens prompts. Use `parallel-pens update --disable-full-access` to revoke trust. Restricted sessions keep their normal approvals. Read the [trust and billing details](docs/go-guide.md#full-access) before opting in.
 
 ## Commands
 
-For `*plan max discuss`, you can also send “Run it with *plan max discuss” or “Now actually *plan max discuss it”. A single fenced block also works.
+You can put `*plan max discuss` or `*review max discuss` at the beginning, middle or end of one direct request. For example, try any of these messages.
+
+- `*review max discuss for the changes in this branch`
+- `Please run *plan max discuss on the upload retry design.`
+- `For all unreviewed changes in this chat *review max discuss`
+- `Run it with *plan max discuss`
+
+The host uses your words to select the scope locally. The same reviewers and approvals apply as for the standalone shortcut. Both commands also work in a single fenced block.
 
 ```text
 *plan max discuss
 ```
 
-Use three backticks with no label, `text`, or `plaintext`. An escaped asterisk works too. Send the request by itself. Quoted examples, inline code, negations and messages with extra instructions stay inactive. These forms use the same reviewers and approval flow as the plain command. Other shortcuts still require a standalone command.
-
-For an existing installation, rerun `python3 install.py codex` after updating, choosing the hosts you use, then start a fresh chat. The installer upgrades its original rule and preserves custom instructions.
+Use three backticks with no label, `text`, or `plaintext`. An escaped asterisk works too. Keep the request to one sentence. Quoted examples, inline code, negations, questions about the command and conflicting instructions stay inactive. Other shortcuts still require a standalone command.
 
 | Whole message | What you get |
 | --- | --- |
@@ -116,11 +119,11 @@ When the host supports background work, it can start the selected reviewers whil
 
 The shared skill uses `prepare --summary` to return the scope, check summaries and evidence hash. The host can still retrieve the full snapshot with `material --run RUN`. Git reads are batched. For text-based reviews the runner places unified diff hunks between unchanged source sections when the result is smaller and the current lines match. It keeps the original snapshot, privacy checks and size limit.
 
-Before cleanup, `metrics --run RUN` returns stage durations and a row per external attempt with the tool, model family, effort, prompt bytes and available CLI usage. Cache counts are included in input, reasoning in output. Missing fields are unknown. Cached replies add no model calls. A stage can overlap other work, so adding its duration to each model’s time double counts. The host chat and its billing are outside this runner. `finish` deletes this run’s metrics along with the drafts.
+Before cleanup, `metrics --run RUN` returns elapsed seconds and a row per external attempt with the tool, model family, effort, prompt bytes and available CLI usage. Cache counts are included in input, reasoning in output. Missing fields are unknown. Cached replies add no model calls. A stage can overlap other work, so adding its duration to each model’s time double counts. The host chat and its billing are outside this runner. `finish` deletes this run’s metrics along with the drafts.
 
 ## What goes to the reviewers
 
-For prose, the host sends the question and scoped artifact. For code, it prepares the chosen diff and relevant source, including unchanged files selected to explain behavior. Codex reads a disposable copy. The other peers receive the scoped text. Review the scope before using a private project. The runner screens for common credential patterns and excluded paths. It checks test summaries for sensitive fields and screens saved evidence again before retries. Keep sensitive data out of summaries. Each selected CLI uses your account and its provider's data and billing settings. A private temporary directory holds drafts and receipts until the host finishes the run.
+For prose, the host sends the question and scoped artifact. For code, it prepares the chosen diff and relevant source, including unchanged files selected to explain behavior. Each client receives only the scoped prompt via standard input in a disposable working directory. Review the scope before using a private project. The runner screens for common credential patterns and excluded paths. It checks test summaries for sensitive fields and screens saved evidence again before retries. Keep sensitive data out of summaries. Each selected CLI uses your account and its provider's data and billing settings. A private directory under `~/.parallel-pens/runs` holds drafts and receipts until the host finishes the run. A minimal receipt remains for uncertain deliveries.
 
 ## Evidence and contributions
 
@@ -132,4 +135,4 @@ Bug reports, adapters, portability fixes and reproducible experiments are welcom
 
 ## Uninstall
 
-In the selected hosts' rule files, remove the block between `<!-- cross-model-review -->` and `<!-- /cross-model-review -->`. For the optional Codex review server, also remove its marked configuration block as described above. The standard files are `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` and `~/.gemini/config/AGENTS.md`. Remove only this checkout's `cross-model` symlinks in the matching skills directories. Keep the shared `~/.agents/skills/cross-model` link while any host still uses the skill. Start fresh chats after removal.
+Run `./parallel-pens uninstall` to restore the previous rules, settings and links, then reopen the hosts. For a single update use `./parallel-pens rollback`. Keep any old installation needed for restoration. The [guide](docs/go-guide.md) explains how the installer handles intervening edits.

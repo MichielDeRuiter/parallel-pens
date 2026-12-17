@@ -1,0 +1,119 @@
+# Parallel Pens for Go
+
+Parallel Pens ships as one executable per OS and processor. Git supports project reviews. Each AI client you want to use must already be installed and signed in. The program includes its instructions and model defaults. Running it needs no Python, Go compiler, package manager or source checkout.
+
+**Qualification status**
+
+This branch uses Go for the runner, installation and testing. See [verified platforms](go-verification.md) before rollout. Complete unfinished jobs in the runner that created them. A Go run uses its own storage and never imports a Python delivery record.
+
+## Installation
+
+Use an executable from a trusted source. For a signed download, verify the exact executable before running it. With a previously trusted copy of Parallel Pens, run `parallel-pens verify NEW_BINARY TRUSTED_PUBLIC_KEY_HEX SIGNATURE_FILE`. Supply a separately authenticated 32-byte Ed25519 public key in hex and the publisher's raw 64-byte signature over the finished executable. Verification also returns the SHA-256. A checksum packaged with the executable only detects accidental corruption. Local test builds have no publisher signature.
+
+```sh
+./parallel-pens doctor
+./parallel-pens install codex claude antigravity
+```
+
+Select just the hosts you need. On Windows use `.\parallel-pens.exe`. The installer reports the exact executable and its hash. It installs under `~/.parallel-pens/versions/<sha256>/`. Save the executable path for management commands. Running `doctor` checks availability offline. It leaves login and account access untested.
+
+For an existing stock Python installation add `--migrate`. This explicitly permits replacing recognized legacy skill links and marked rules. Other versions and customizations require review. To replace both stock Codex servers and the matching personal planner rule, use the full migration command below. Existing scripts remain dormant for rollback. The installer rejects changes to a customized stanza. The matching server flags are required to migrate those servers.
+
+```sh
+./parallel-pens install codex claude antigravity --link --migrate --codex-plan --codex-review
+```
+
+The optional `--link` creates `~/.local/bin/parallel-pens` on Unix. Omit it on Windows. Restart Codex and start fresh chats in Claude Code and Antigravity. Check `codex mcp get parallel_pens_plan` and `codex mcp get parallel_pens_review` for the versioned executable.  Pick one route for a request and finish that run there.
+
+For optional Codex services, add `--codex-plan` and/or `--codex-review` to an installation that includes Codex. The installer checks the pinned program's tool list offline before changing configuration. Restart the host to pick up the installation. The new services have distinct names, `parallel_pens_plan` and `parallel_pens_review`. They use prompt-based approval. See the [installed workflow](../skills/cross-model/SKILL.md) for the exact protocol.
+
+### Update and undo
+
+- Run `./parallel-pens update` from a trusted replacement executable. Existing host and service selections carry forward. Updates never download or execute arbitrary URLs.
+- Run `./parallel-pens rollback` to restore the preceding batch of settings and links. Rolling back the first install restores the pre-install state.
+- Run `./parallel-pens uninstall` to restore the configuration from before the first installation. Old version directories and private journals remain available for recovery. Uninstallation does not delete user data.
+- Stop and inspect a conflict if a managed file has changed. The installer retains unrelated Codex preferences above an unchanged server section when it can prove the edit is safe. Other edits cause a conflict. It preflights all paths, saves the previous contents locally, atomically replaces individual files and uses a recovery journal across files. If interrupted, the next management command first completes the pending transaction and reports that outcome. Check the result before issuing another command.
+
+## First plan
+
+The installed [skill](../skills/cross-model/SKILL.md) describes the stages, available hosts and evidence rules. In a trusted terminal, prepare a text-only request with a literal shortcut. The following shell example uses no paid calls until the user approves the preview during `first`.
+
+```sh
+printf '%s\n' '{"brief":"Design a kitchen timer that pauses and resumes. Include a test."}' |
+  ./parallel-pens prepare --summary --host codex --shortcut '*plan'
+# Copy the returned run ID into RUN. Draft your own plan independently.
+printf '%s\n' '{"host_draft":"Freeze the remaining duration on pause. Check resume after ten seconds."}' |
+  ./parallel-pens first --run "$RUN"
+./parallel-pens status --run "$RUN"
+./parallel-pens metrics --run "$RUN"
+./parallel-pens finish --run "$RUN"
+```
+
+Use a private JSON file with `--input-file FILE` instead of stdin when needed. Delete the input after use. Never paste credentials into a prompt. For an overview run `parallel-pens help`.
+
+| Stage | What to check |
+|---|---|
+| `parse` and `propose` | Supply only the entire direct user message. `parse` recognizes standalone commands and single affirmative requests with `*plan max discuss` or `*review max discuss`. Use the normalized `shortcut` and resolve any `scope_hint` locally. The hint is excluded from saved runs and peer requests. `propose` always requires separate confirmation. Neither command contacts a reviewer. |
+| `prepare` | Supply a neutral `brief`. For reviews add a prose `artifact` or explicit Git `files`. Optional `base`, tracked `source_dirs` and up to five `checks` refine the scope. Confirm scope before the CLI reads project files. Table runs require positive `rubric` weights totaling 100. |
+| `material` | Inspect the frozen evidence before drafting. Shared evidence has a hard 240,000-byte UTF-8 limit. Check recipients and the actual rendered prompt in the transfer preview. |
+| `prefetch` and `first` | Optionally prefetch blind. Freeze `host_draft` before disclosing answers or metrics. Review tables require the host's `scores` and separate `host_plan`. |
+| `discuss` | With the flag, submit one neutral `claim` only if a disagreement affects the decision. |
+| `rank` and `score` | Submit `{}` to rank the originals. Use a leading `base` and a fixed `combined` plan for the final round. Only complete ballots count. Each judge can see its own plan anonymously. |
+| `benchmarks` | For `auto` compare feeds using the same task and effort. Pass justified `auto_choices` to preparation. A failed refresh preserves stale data with an error. |
+| `status`, `metrics` and `finish` | Report requested versus returned IDs, missing replies and usage. Capture needed results before closing. Raw evidence and drafts are deleted on close. Unknown deliveries retain a minimal local receipt. |
+
+### Consent and delivery
+
+On macOS a restricted shell can select `--desktop` on `prepare` for file reads and on each sending stage. AppKit displays the exact JSON in a scrollable view with Cancel as the default. `doctor --check-window` constructs a large offline example without opening a visible prompt. Neither action grants permission to later stages.
+
+For terminal operation a human reviews the exact outgoing requests and enters a one-use confirmation at the controlling terminal. An unattended shell cannot supply consent on stdin. Each external stage requires fresh approval. For the optional Codex max discussion services, use the host's own prompted tool calls. The prepare step returns a preview. The subsequent `send_once` is bound to the ticket and the approved digest. The service trusts the host to enforce its prompt. Never host it in an environment that allows unapproved calls.
+
+### Full access
+
+Trust is off by default. On a machine where you trust the Full access agent with your signed-in accounts, add `--trust-full-access` to installation or run this with the installed version.
+
+```sh
+parallel-pens update --trust-full-access
+parallel-pens doctor
+```
+
+This is a standing delegation. The agent may select Git files, send private material and incur charges for requested plans, reviews, discussions and ballots without another Parallel Pens dialog. A process with the same permissions can also act on this trust. Independent human approval is absent. Use prompted mode if you need it. Host and organization restrictions continue to apply.
+
+Codex's `:danger-full-access` profile selects this route automatically. For an explicitly Full access host without a Codex profile, use `PARALLEL_PENS_MODE=full-access` consistently. The marker identifies the route and cannot enable trust on its own. A conflicting restricted profile or unknown mode blocks the request. `doctor` shows both the saved preference (`full_access`) and the effective route (`active_mode`). The trusted workflow uses the CLI from the outset for every stage, including max discussions. Prompted sessions retain native services, terminal and Mac approvals.
+
+The installer manages `~/.parallel-pens/full-access.json` privately. Run `parallel-pens update --disable-full-access` to revoke, or roll back the enabling installation. A rollback restores the previous preference, including trust if undoing revocation. Already dispatched calls cannot be recalled. A pending run cannot gain or lose authorization and continue under a different mode. Check its receipts before making another request. Never switch routes after denial.
+
+### Delivery and recovery
+
+An attempt starts as `unsent`. A policy or user refusal blocks dispatch. Immediately before launching clients the runner durably marks each selected attempt `unknown`. A validated response changes that peer to `received`. A crash, timeout or unconfirmed receipt can leave `unknown` even if no charge occurred. Reopening the stage with the same inputs reuses completed work. Only definitely unsent peers are eligible for a new transfer under the same authorization mode. Preserve partial results. Reconcile unknown outcomes with the account before explicitly starting any new request. Malformed ballots are excluded. A failed validation never triggers another purchase.
+
+## Verification for contributors
+
+```sh
+go mod verify
+go vet ./...
+go test -count=1 ./...
+go test -race -count=1 ./...
+go test -count=1 -run TestFrozenReference -v
+```
+
+The [offline workflow](../.github/workflows/tests.yml) uses Go alone. The last command rebuilds a synthetic Git fixture and compares the output with frozen reference data from 624f6b1. The original runner remains in Git history. CI never enables paid trials.
+
+| Requirement | Executable evidence | Remaining release check |
+|---|---|---|
+| Existing shortcuts and strict exclusions | `TestCommands`, `TestFrozenReference` compare 120 host and command combinations. `TestScopedDiscussions`, `TestDiscussionMentionsStayInactive` and `TestScopeHintStaysLocal` check scoped requests, exclusions and local handling. | Test direct user turn provenance in each real host. |
+| Frozen review scope and privacy | `TestSnapshotScope`, `TestEvidenceBoundary`, `TestReviewCompaction` and a byte comparison of changed, unchanged, deleted, added and UTF-8 source against Python. | Qualify actual Windows ACLs, links and Git paths. |
+| Installation and recovery | `TestInstalledBinary` runs the built binary in a temporary home with recording fixtures and without Python or Go on PATH. `TestMigration`, `TestRecoverInterruptedInstall` and `TestStagedUpgradeAndRollback` cover links and transactions. | Confirm upgrade from a signed public build on each native target. |
+| Client selection | `TestClientsAndUsage`, `TestCatalogRefreshAndChoice`, `TestPublishers`, `TestStaleBenchmarkCache`. | Verify fresh sign-in and endpoint changes using consenting accounts. |
+| Concurrent drafts, discussion and scoring | `TestApprovalAndPartialDelivery`, `TestBallots`, `TestPartialJudgeAndRecovery` and 12 seeded reference scores. | Exercise real host UI approvals separately. |
+| Replay, denial and uncertain delivery | `TestServiceBoundaries`, `TestExpiredPreviewAndDeniedPolicy`, `TestJournalOnRealClientTermination`, `TestRetryOnlyUnsent`. | Check host policy propagation in a fresh session. Full access delegates trust only after explicit opt-in. |
+| Full access | `TestFullAccessPolicy`, `TestUnattendedFullAccess`, `TestTrustedHosts` and `TestRunCannotChangeAuthority` exercise opt-in, local fixture clients, revocation, and blocked mode changes. | Check the effective profile on each host. |
+| Artifact integrity | `TestReleaseSignature` exercises valid, modified and wrong-key fixtures. | Authenticate release keys and sign each actual release artifact. |
+
+The optional `penslive` test requires explicit permission for six potentially billed high-effort planning or review calls per trial. It uses a fixed synthetic timer question, a new private receipt directory and the real clients. Each host selection invokes its two peers. The harness does not exercise the desktop UI. Never enable that test in CI or repeat an uncertain delivery automatically.
+
+## Building release archives
+
+Run `go run ./cmd/package -local -out dist` from the repository root for six archives, raw executable signatures and a signed checksum list. The output directory must be new. The disposable test key is identified by `LOCAL-TEST-KEY.hex`. It establishes no publisher identity.
+
+For a publisher build, omit `-local` and supply an Ed25519 PKCS#8 PEM through protected standard input. Authenticate the public key independently. Never commit signing material. Verify the resulting executables and the checksum list using a previously trusted verifier. A cross-build establishes compilation only. Before publishing for each platform, qualify signed downloads, native permissions, upgrade, rollback and real host approvals.
