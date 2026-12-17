@@ -63,11 +63,13 @@ func fixtureClients(t *testing.T, dir string) {
 	must(t, err)
 	for _, name := range []string{"claude", "agy", "codex"} {
 		dest := filepath.Join(bin, name+suffix)
-		if err = os.Link(test, dest); err != nil {
-			data, err := os.ReadFile(test)
-			must(t, err)
-			must(t, os.WriteFile(dest, data, 0700))
+		// Windows cannot unlink a hard link to the running test executable.
+		if runtime.GOOS != "windows" && os.Link(test, dest) == nil {
+			continue
 		}
+		data, err := os.ReadFile(test)
+		must(t, err)
+		must(t, os.WriteFile(dest, data, 0700))
 	}
 	t.Setenv("PENS_FIXTURE", "offline")
 	t.Setenv("PATH", bin)

@@ -170,11 +170,34 @@ func TestApprovalAndPartialDelivery(t *testing.T) {
 		t.Fatal("mutated draft")
 	}
 	unlock()
-	must(t, reopened.finish())
+	must(t, finishRun(r.ID))
+	if _, err = os.Stat(runDir(r.ID)); !os.IsNotExist(err) {
+		t.Fatal("run directory survived finish", err)
+	}
 	if _, err = os.Stat(dataPath("receipts", r.ID+".json")); err != nil {
 		t.Fatal("lost unknown delivery record")
 	}
 }
+
+func TestRetireUnderLock(t *testing.T) {
+	isolated(t)
+	r := newRun(t, "*plan")
+	locked, unlock, err := openRun(r.ID)
+	must(t, err)
+	if finishRun(r.ID) == nil {
+		t.Fatal("finished a busy run")
+	}
+	err = locked.retire()
+	unlock()
+	must(t, err)
+	// Reproduce the interval after releasing the lock and before removing
+	// its directory. A second caller must not be able to reopen the run.
+	if _, release, err := openRun(r.ID); err == nil {
+		release()
+		t.Fatal("reopened a retired run")
+	}
+}
+
 func TestBallots(t *testing.T) {
 	for _, trust := range []bool{false, true} {
 		t.Run(fmt.Sprintf("delegated=%t", trust), func(t *testing.T) { testBallots(t, trust) })

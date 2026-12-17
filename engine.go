@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -391,7 +392,24 @@ func (r *Run) metrics() (any, error) {
 	return rows, nil
 }
 func (r *Run) material() json.RawMessage { return json.RawMessage(r.Packet) }
-func (r *Run) finish() error {
+
+// Invalidate the run under its exclusive lock. Windows cannot remove the
+// lock file while it is open, so release it before removing the directory.
+// A concurrent openRun can no longer load or dispatch the retired run.
+func finishRun(id string) error {
+	r, unlock, err := openRun(id)
+	if err != nil {
+		return err
+	}
+	err = r.retire()
+	unlock()
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(runDir(id))
+}
+
+func (r *Run) retire() error {
 	for _, s := range r.Stages {
 		for _, a := range s.Attempts {
 			if a.Status == "unknown" {
@@ -404,7 +422,7 @@ func (r *Run) finish() error {
 			}
 		}
 	}
-	return os.RemoveAll(runDir(r.ID))
+	return os.Remove(filepath.Join(runDir(r.ID), "run.json"))
 }
 func (r *Run) redacted() Object {
 	statuses := Object{}

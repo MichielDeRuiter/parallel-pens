@@ -204,14 +204,15 @@ func cli(args []string) (any, error) {
 		}
 		return out, nil
 	}
+	if action == "finish" {
+		return Object{"closed": true}, finishRun(*id)
+	}
 	r, done, err := openRun(*id)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
 	switch action {
-	case "finish":
-		return Object{"closed": true}, r.finish()
 	case "material":
 		return r.material(), nil
 	case "metrics":

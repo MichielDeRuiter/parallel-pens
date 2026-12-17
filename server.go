@@ -61,18 +61,16 @@ func toolList(mode string) []Object {
 	}
 	return tools
 }
-func (s *server) close(ticket string) {
+func (s *server) close(ticket string) error {
 	p, ok := s.active[ticket]
 	if !ok {
-		return
+		return nil
 	}
 	delete(s.active, ticket)
 	if s.mode == "plan" {
-		if r, done, e := openRun(p.ID); e == nil {
-			defer done()
-			_ = r.finish()
-		}
+		return finishRun(p.ID)
 	}
+	return nil
 }
 func (s *server) call(name string, args map[string]string) (any, error) {
 	for ticket, p := range s.active {
@@ -96,8 +94,7 @@ func (s *server) call(name string, args map[string]string) (any, error) {
 	}
 	ticket := args["ticket"]
 	if name == "finish" {
-		s.close(ticket)
-		return Object{"closed": true}, nil
+		return Object{"closed": true}, s.close(ticket)
 	}
 	if displayOnly() {
 		return nil, errBlocked
