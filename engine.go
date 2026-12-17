@@ -48,6 +48,8 @@ type Run struct {
 }
 
 func prepare(c Command, in Input) (*Run, error) {
+	// The surrounding words guide the local host only. Evidence comes from the scoped input.
+	c.ScopeHint = ""
 	mode := access()
 	if mode == accessBlocked {
 		return nil, errBlocked

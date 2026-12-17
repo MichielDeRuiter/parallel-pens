@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.2.0-rc.2"
+const version = "0.2.0-rc.3"
 const help = `Parallel Pens
   install codex|claude|antigravity ... [--link] [--migrate] [--codex-plan] [--codex-review]
   update [--trust-full-access | --disable-full-access]

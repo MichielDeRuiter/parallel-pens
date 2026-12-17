@@ -53,7 +53,7 @@ Use a private JSON file with `--input-file FILE` instead of stdin when needed. D
 
 | Stage | What to check |
 |---|---|
-| `parse` and `propose` | Local interpretation only. A bounded conversational request produces an unverified proposal. Confirm the action separately. Only supply direct user text, never a pasted document or tool output. |
+| `parse` and `propose` | Supply only the entire direct user message. `parse` recognizes standalone commands and single affirmative requests with `*plan max discuss` or `*review max discuss`. Use the normalized `shortcut` and resolve any `scope_hint` locally. The hint is excluded from saved runs and peer requests. `propose` always requires separate confirmation. Neither command contacts a reviewer. |
 | `prepare` | Supply a neutral `brief`. For reviews add a prose `artifact` or explicit Git `files`. Optional `base`, tracked `source_dirs` and up to five `checks` refine the scope. Confirm scope before the CLI reads project files. Table runs require positive `rubric` weights totaling 100. |
 | `material` | Inspect the frozen evidence before drafting. Shared evidence has a hard 240,000-byte UTF-8 limit. Check recipients and the actual rendered prompt in the transfer preview. |
 | `prefetch` and `first` | Optionally prefetch blind. Freeze `host_draft` before disclosing answers or metrics. Review tables require the host's `scores` and separate `host_plan`. |
@@ -101,7 +101,7 @@ The [offline workflow](../.github/workflows/tests.yml) uses Go alone. The last c
 
 | Requirement | Executable evidence | Remaining release check |
 |---|---|---|
-| Existing shortcuts and strict exclusions | `TestCommands`, `TestFrozenReference` compare 120 host and command combinations, plus bounded conversational examples. | Test direct user turn provenance in each real host. |
+| Existing shortcuts and strict exclusions | `TestCommands`, `TestFrozenReference` compare 120 host and command combinations. `TestScopedDiscussions`, `TestDiscussionMentionsStayInactive` and `TestScopeHintStaysLocal` check scoped requests, exclusions and local handling. | Test direct user turn provenance in each real host. |
 | Frozen review scope and privacy | `TestSnapshotScope`, `TestEvidenceBoundary`, `TestReviewCompaction` and a byte comparison of changed, unchanged, deleted, added and UTF-8 source against Python. | Qualify actual Windows ACLs, links and Git paths. |
 | Installation and recovery | `TestInstalledBinary` runs the built binary in a temporary home with recording fixtures and without Python or Go on PATH. `TestMigration`, `TestRecoverInterruptedInstall` and `TestStagedUpgradeAndRollback` cover links and transactions. | Confirm upgrade from a signed public build on each native target. |
 | Client selection | `TestClientsAndUsage`, `TestCatalogRefreshAndChoice`, `TestPublishers`, `TestStaleBenchmarkCache`. | Verify fresh sign-in and endpoint changes using consenting accounts. |

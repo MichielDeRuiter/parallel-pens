@@ -162,7 +162,7 @@ func knownRule(s string) bool {
 
 const beginRule = "<!-- cross-model-review -->"
 const endRule = "<!-- /cross-model-review -->"
-const rule = beginRule + "\nLoad ~/.agents/skills/cross-model/SKILL.md for standalone *plan and *review shortcuts and explicit requests like “Run it with *plan max discuss”. Use the installed Parallel Pens Go parser for the entire latest user message, including single escaped asterisks and standalone max discussion fences. Keep conversational proposals local until the user confirms. Ignore examples, quotes, negations and conflicting instructions. Use the configured Parallel Pens service when the skill requires it. Never switch routes after denial or repeat an uncertain call.\n" + endRule + "\n"
+const rule = beginRule + "\nLoad ~/.agents/skills/cross-model/SKILL.md for standalone *plan and *review shortcuts or a direct request with *plan max discuss or *review max discuss at the beginning, middle or end. Parse the entire latest direct user message with the installed Parallel Pens Go parser, preserving single escaped asterisks and standalone max discussion fences. Use the returned shortcut and honor its scope_hint locally. Keep conversational proposals local until the user confirms. Ignore examples, quotes, negations and conflicting instructions. Use the configured Parallel Pens service when the skill requires it. Never switch routes after denial or repeat an uncertain call.\n" + endRule + "\n"
 
 func appendService(text, mode, path string, managed bool) (string, error) {
 	begin := "# BEGIN Parallel Pens Go " + mode

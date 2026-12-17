@@ -44,29 +44,29 @@ type Peer struct {
 	Model     string `json:"requested_model,omitempty"`
 }
 type Command struct {
-	Mode     string   `json:"mode"`
-	Host     string   `json:"host"`
-	Shortcut string   `json:"shortcut"`
-	Peers    []Peer   `json:"peers"`
-	Flags    []string `json:"flags"`
+	Mode      string   `json:"mode"`
+	Host      string   `json:"host"`
+	Shortcut  string   `json:"shortcut"`
+	ScopeHint string   `json:"scope_hint,omitempty"`
+	Peers     []Peer   `json:"peers"`
+	Flags     []string `json:"flags"`
 }
 
 func (c Command) has(f string) bool { return slices.Contains(c.Flags, f) }
 
 var errCommand = errors.New("no unambiguous supported shortcut")
-var request = regexp.MustCompile("^(?i:(?:now,? )?(?:can you |could you |would you )?(?:please )?(?:actually )?)(?:(?i:run (?:it|this|that) (?:with|using)|use|run) " + `\\?\*plan max discuss|\\?\*plan max discuss(?i: (?:it|this|that))?)(?i:,? please)?[.!?]?$`)
-var fence = regexp.MustCompile("^```(?:text|plaintext)?[ \\t]*\\r?\\n[ \\t]*\\\\?\\*plan max discuss[ \\t]*\\r?\\n[ \\t]*```$")
 
 func parse(host, raw string) (Command, error) {
 	s := strings.TrimSpace(raw)
-	if request.MatchString(s) || fence.MatchString(s) {
-		s = "*plan max discuss"
+	canonical, hint := discussionRequest(s)
+	if canonical != "" {
+		s = canonical
 	}
 	if strings.HasPrefix(s, "\\*") {
 		s = strings.TrimPrefix(s, "\\")
 	}
 	parts := strings.Split(s, " ")
-	c := Command{Host: host, Shortcut: s, Mode: strings.TrimPrefix(parts[0], "*"), Flags: []string{}}
+	c := Command{Host: host, Shortcut: s, ScopeHint: hint, Mode: strings.TrimPrefix(parts[0], "*"), Flags: []string{}}
 	if !slices.Contains(hosts, host) || (parts[0] != "*plan" && parts[0] != "*review") {
 		return Command{}, errCommand
 	}

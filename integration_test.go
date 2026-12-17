@@ -115,6 +115,15 @@ func TestInstalledBinary(t *testing.T) {
 	args := []string{"install", "codex", "claude", "antigravity", "--codex-plan", "--codex-review"}
 	config := call(args...)
 	program = str(config["executable"])
+	scope := "For all unreviewed changes you did in this chat"
+	line := scope + " \\*review max discuss"
+	parsed := call("parse", "--host", "codex", "--shortcut", line)
+	if parsed["shortcut"] != "*review max discuss" || parsed["scope_hint"] != scope {
+		t.Fatal("installed parser lost the review or its scope", parsed)
+	}
+	if call("propose", "--host", "codex", "--shortcut", line)["dispatch"] != false {
+		t.Fatal("a proposal cannot authorize dispatch")
+	}
 	if call(args...)["changes"] != float64(0) {
 		t.Fatal("non-idempotent")
 	}

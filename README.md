@@ -53,7 +53,7 @@ In this example, Codex proposes retrying uploads without creating duplicates. Th
 
 ## Review from Codex
 
-After installing both optional services, restart Codex. Describe the change and send `*review max discuss` on its own. Check the selected scope before approving any transfer. The Go service shows the recipients, evidence and possible charges. Look for two independent answers and check which models the clients confirmed.
+After installing both optional services, restart Codex. Describe the change and send `*review max discuss` on its own or include the scope in the same request. Check the selected scope before approving any transfer. The Go service shows the recipients, evidence and possible charges. Look for two independent answers and check which models the clients confirmed.
 
 In prompted mode the native Codex services handle the exact max discussion shortcuts. Other commands use the executable directly. With a restricted agent on macOS, `--desktop` shows an approval window for a file selection or transfer. A user-operated terminal supports the same workflow.
 
@@ -63,13 +63,20 @@ The default for Full access is display-only. To trust the agent on this machine 
 
 ## Commands
 
-For `*plan max discuss`, you can also send “Run it with *plan max discuss” or “Now actually *plan max discuss it”. A single fenced block also works.
+You can put `*plan max discuss` or `*review max discuss` at the beginning, middle or end of one direct request. For example, try any of these messages.
+
+- `*review max discuss for the changes in this branch`
+- `Please run *plan max discuss on the upload retry design.`
+- `For all unreviewed changes in this chat *review max discuss`
+- `Run it with *plan max discuss`
+
+The host uses your words to select the scope locally. The same reviewers and approvals apply as for the standalone shortcut. Both commands also work in a single fenced block.
 
 ```text
 *plan max discuss
 ```
 
-Use three backticks with no label, `text`, or `plaintext`. An escaped asterisk works too. Send the request by itself. Quoted examples, inline code, negations and messages with extra instructions stay inactive. These forms use the same reviewers and approval flow as the plain command. Other shortcuts still require a standalone command.
+Use three backticks with no label, `text`, or `plaintext`. An escaped asterisk works too. Keep the request to one sentence. Quoted examples, inline code, negations, questions about the command and conflicting instructions stay inactive. Other shortcuts still require a standalone command.
 
 | Whole message | What you get |
 | --- | --- |
