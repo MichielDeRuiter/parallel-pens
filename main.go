@@ -1,0 +1,262 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+)
+
+const version = "0.2.0-rc.2"
+const help = `Parallel Pens
+  install codex|claude|antigravity ... [--link] [--migrate] [--codex-plan] [--codex-review]
+  update [--trust-full-access | --disable-full-access]
+  rollback | uninstall | doctor | version
+  verify BINARY PUBLIC_KEY_HEX SIGNATURE_FILE
+  parse|propose --host HOST --shortcut MESSAGE
+  prepare --host HOST --shortcut SHORTCUT [--summary] [--desktop] < request.json
+  material|status|prefetch|first|discuss|rank|score|metrics|finish --run ID
+  benchmarks planning|code-review|other-review [--families NAME ...]
+  serve plan|review
+On macOS, --desktop selects a one-use window for scope and transfer approval.
+Otherwise use a trusted terminal or a host-native approval.
+Full access is opt-in. With --trust-full-access the agent can read scoped files
+and send potentially billed plans and reviews without Parallel Pens prompts.
+Use --disable-full-access to revoke that trust. Host restrictions still apply.`
+
+func doctor() Object {
+	paths := Object{}
+	for _, h := range hosts {
+		p, err := executable(h)
+		if err == nil {
+			paths[h] = p
+		} else {
+			paths[h] = "missing"
+		}
+	}
+	p, err := exec.LookPath("git")
+	if err != nil {
+		p = "missing"
+	}
+	return Object{"version": version, "git": p, "clients": paths, "login": "not checked offline", "full_access": fullAccessStatus(), "active_mode": access(), "home": dataPath()}
+}
+func input(file string, target any) error {
+	src := os.Stdin
+	if file != "" {
+		st, err := os.Lstat(file)
+		if err != nil || !st.Mode().IsRegular() || !private(file, st) {
+			return errors.New("use a private regular file")
+		}
+		src, err = os.Open(file)
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+	}
+	data, err := io.ReadAll(io.LimitReader(src, 4<<20))
+	if err != nil || len(data) >= 4<<20 || !utf8.Valid(data) {
+		return errors.New("invalid or oversized input")
+	}
+	return decode(data, target)
+}
+
+// Never read consent from the JSON request, a command line switch or a file.
+// This terminal flow is for a user-run CLI, not full-access agents.
+func confirm(description string) error {
+	if access() != prompted {
+		return errBlocked
+	}
+	f, err := os.Open(tty)
+	if err != nil {
+		return errors.New("blocked before dispatch: a trusted terminal or native prompt is required")
+	}
+	defer f.Close()
+	output := tty
+	if suffix != "" {
+		output = "CONOUT$"
+	}
+	out, err := os.OpenFile(output, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	code := token()[:8]
+	if _, err = fmt.Fprintf(out, "\nParallel Pens · %s\nEnter %s to authorize this action once, or press Return to cancel.\n", description, code); err != nil {
+		return err
+	}
+	line, err := bufio.NewReader(f).ReadString('\n')
+	if err != nil || strings.TrimSpace(line) != code {
+		return errors.New("blocked by user, nothing sent")
+	}
+	return nil
+}
+func cli(args []string) (any, error) {
+	if len(args) == 0 {
+		return help, nil
+	}
+	action := args[0]
+	switch action {
+	case "-h", "--help", "help":
+		return help, nil
+	case "--version", "version":
+		return version, nil
+	case "verify":
+		return verifyFile(args[1:])
+	case "doctor":
+		if len(args) == 2 && args[1] == "--check-window" {
+			if err := desktopConfirm("Offline window check", "No data will be sent. "+strings.Repeat("sample Δ\n", 25000), true); err != nil {
+				return nil, err
+			}
+			return Object{"preview_constructed": true, "sent": false}, nil
+		}
+		return doctor(), nil
+	case "install", "rollback", "uninstall", "update":
+		return manage(action, args[1:])
+	case "serve":
+		if len(args) != 2 {
+			return nil, errors.New("select a service")
+		}
+		return nil, serve(args[1], os.Stdin, os.Stdout)
+	case "benchmarks":
+		if displayOnly() {
+			return nil, errBlocked
+		}
+		if len(args) < 2 {
+			return nil, errors.New("select a task")
+		}
+		fam := args[2:]
+		if len(fam) > 0 && fam[0] == "--families" {
+			fam = fam[1:]
+		}
+		return benchmarks(args[1], fam)
+	}
+	fs := flag.NewFlagSet(action, flag.ContinueOnError)
+	host := fs.String("host", "", "host")
+	shortcut := fs.String("shortcut", "", "latest message")
+	file := fs.String("input-file", "", "private JSON file")
+	desktop := fs.Bool("desktop", false, "request interactive Mac approval")
+	summary := fs.Bool("summary", false, "summary only")
+	id := fs.String("run", "", "run id")
+	if err := fs.Parse(args[1:]); err != nil || len(fs.Args()) != 0 {
+		return nil, errors.New("invalid flags")
+	}
+	mode := access()
+	authorize := func(title string, data any) error {
+		if mode != access() || mode == accessBlocked {
+			return errBlocked
+		}
+		if mode == delegated {
+			if *desktop {
+				return errors.New("desktop approval conflicts with trusted Full access")
+			}
+			return nil
+		}
+		b, err := json.MarshalIndent(data, "", "  ")
+		if err != nil {
+			return err
+		}
+		if *desktop {
+			return desktopConfirm(title, string(b), false)
+		}
+		return confirm(title + "\n" + string(b))
+	}
+	if action == "propose" {
+		return propose(*host, *shortcut)
+	}
+	if action == "parse" || action == "prepare" {
+		c, err := parse(*host, *shortcut)
+		if err != nil {
+			return nil, err
+		}
+		if action == "parse" {
+			return c, nil
+		}
+		if displayOnly() {
+			return nil, errBlocked
+		}
+		var in Input
+		if err = input(*file, &in); err != nil {
+			return nil, err
+		}
+		if in.Files != nil {
+			wd, err := os.Getwd()
+			if err != nil {
+				return nil, err
+			}
+			if err = authorize("Read selected Git evidence locally?", Object{"repo": wd, "command": c.Shortcut, "base": in.Base, "files": in.Files, "source_dirs": in.Dirs}); err != nil {
+				return nil, err
+			}
+		}
+		r, err := prepare(c, in)
+		if err != nil {
+			return nil, err
+		}
+		out := r.summary()
+		if !*summary {
+			out["material"] = r.material()
+		}
+		return out, nil
+	}
+	r, done, err := openRun(*id)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	switch action {
+	case "finish":
+		return Object{"closed": true}, r.finish()
+	case "material":
+		return r.material(), nil
+	case "metrics":
+		return r.metrics()
+	case "status":
+		if r.Draft == nil {
+			return r.summary(), nil
+		}
+		return r.redacted(), nil
+	}
+	if displayOnly() {
+		return nil, errBlocked
+	}
+	var in Submission
+	if action != "prefetch" {
+		if err = input(*file, &in); err != nil {
+			return nil, err
+		}
+	}
+	engine := production()
+	preview, err := engine.preview(r, action, in)
+	if err != nil {
+		return nil, err
+	}
+	if len(preview.Calls) > 0 {
+		if err = authorize("Send these requests? Usage may be billed.", preview); err != nil {
+			return nil, errors.Join(err, r.block(preview))
+		}
+		if err = engine.dispatch(r, preview, preview.Digest); err != nil {
+			return nil, err
+		}
+	}
+	return r.result(action)
+}
+func main() {
+	value, err := cli(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, filepath.Base(os.Args[0])+" error:", err)
+		os.Exit(1)
+	}
+	if value != nil {
+		if s, ok := value.(string); ok {
+			fmt.Println(s)
+		} else if err = json.NewEncoder(os.Stdout).Encode(value); err != nil {
+			os.Exit(1)
+		}
+	}
+}
