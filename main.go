@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.2.0-rc.3"
+const version = "0.2.0-rc.4"
 const help = `Parallel Pens
   install codex|claude|antigravity ... [--link] [--migrate] [--codex-plan] [--codex-review]
   update [--trust-full-access | --disable-full-access]
@@ -45,7 +45,12 @@ func doctor() Object {
 	if err != nil {
 		p = "missing"
 	}
-	return Object{"version": version, "git": p, "clients": paths, "login": "not checked offline", "full_access": fullAccessStatus(), "active_mode": access(), "home": dataPath()}
+	d := currentAccess()
+	out := Object{"version": version, "git": p, "clients": paths, "login": "not checked offline", "full_access": fullAccessStatus(), "active_mode": d.mode, "home": dataPath()}
+	if d.source != "" {
+		out["antigravity_preset"] = d.source
+	}
+	return out
 }
 func input(file string, target any) error {
 	src := os.Stdin
@@ -147,12 +152,12 @@ func cli(args []string) (any, error) {
 	if err := fs.Parse(args[1:]); err != nil || len(fs.Args()) != 0 {
 		return nil, errors.New("invalid flags")
 	}
-	mode := access()
+	decision := currentAccess()
 	authorize := func(title string, data any) error {
-		if mode != access() || mode == accessBlocked {
+		if decision != currentAccess() || decision.mode == accessBlocked {
 			return errBlocked
 		}
-		if mode == delegated {
+		if decision.mode == delegated {
 			if *desktop {
 				return errors.New("desktop approval conflicts with trusted Full access")
 			}
@@ -178,7 +183,7 @@ func cli(args []string) (any, error) {
 		if action == "parse" {
 			return c, nil
 		}
-		if displayOnly() {
+		if decision.mode == accessBlocked || decision != currentAccess() || (decision.session != "" && c.Host != "antigravity") {
 			return nil, errBlocked
 		}
 		var in Input

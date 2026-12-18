@@ -59,6 +59,8 @@ In prompted mode the native Codex services handle the exact max discussion short
 
 ### Full access
 
+On macOS, run `parallel-pens doctor` inside Antigravity Desktop to check the current chat. A Turbo preset can come from the conversation, project or global settings. The `antigravity_preset` field shows which setting applied. No environment override is needed.
+
 The default for Full access is display-only. To trust the agent on this machine with scoped file reads and potentially billed plan and review calls, run `parallel-pens update --trust-full-access` using your installed executable. Check `parallel-pens doctor` for `active_mode` equal to `trusted-full-access` in a Full access shell. This mode uses the Go CLI without separate Parallel Pens prompts. Use `parallel-pens update --disable-full-access` to revoke trust. Restricted sessions keep their normal approvals. Read the [trust and billing details](docs/go-guide.md#full-access) before opting in.
 
 ## Commands
