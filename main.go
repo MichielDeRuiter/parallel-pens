@@ -8,17 +8,21 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
 
-const version = "0.2.0-rc.4"
+const version = "0.2.0-rc.5"
 const help = `Parallel Pens
+  setup [--migrate]    Interactive setup, no model calls
   install codex|claude|antigravity ... [--link] [--migrate] [--codex-plan] [--codex-review]
+      [--trust-full-access | --disable-full-access]
   update [--trust-full-access | --disable-full-access]
-  rollback | uninstall | doctor | version
+  rollback | uninstall | version
+  doctor                          Offline installation, client and permission checks
+  doctor --online [CLIENT]        Check sign-in and model catalogs without model calls
+  doctor --live HOST PEER --allow-billing    One synthetic plan request to PEER
   verify BINARY PUBLIC_KEY_HEX SIGNATURE_FILE
   parse|propose --host HOST --shortcut MESSAGE
   prepare --host HOST --shortcut SHORTCUT [--summary] [--desktop] < request.json
@@ -31,27 +35,6 @@ Full access is opt-in. With --trust-full-access the agent can read scoped files
 and send potentially billed plans and reviews without Parallel Pens prompts.
 Use --disable-full-access to revoke that trust. Host restrictions still apply.`
 
-func doctor() Object {
-	paths := Object{}
-	for _, h := range hosts {
-		p, err := executable(h)
-		if err == nil {
-			paths[h] = p
-		} else {
-			paths[h] = "missing"
-		}
-	}
-	p, err := exec.LookPath("git")
-	if err != nil {
-		p = "missing"
-	}
-	d := currentAccess()
-	out := Object{"version": version, "git": p, "clients": paths, "login": "not checked offline", "full_access": fullAccessStatus(), "active_mode": d.mode, "home": dataPath()}
-	if d.source != "" {
-		out["antigravity_preset"] = d.source
-	}
-	return out
-}
 func input(file string, target any) error {
 	src := os.Stdin
 	if file != "" {
@@ -114,6 +97,11 @@ func cli(args []string) (any, error) {
 		return version, nil
 	case "verify":
 		return verifyFile(args[1:])
+	case "setup":
+		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
+			return "setup [--migrate]\nSelect hosts and optional services, then review changes. Type TRUST only to allow Full access plans and reviews without extra prompts. Use --migrate for recognized Python installations. Use install for scripting.", nil
+		}
+		return setup(os.Stdin, os.Stderr, args[1:])
 	case "doctor":
 		if len(args) == 2 && args[1] == "--check-window" {
 			if err := desktopConfirm("Offline window check", "No data will be sent. "+strings.Repeat("sample Δ\n", 25000), true); err != nil {
@@ -121,7 +109,7 @@ func cli(args []string) (any, error) {
 			}
 			return Object{"preview_constructed": true, "sent": false}, nil
 		}
-		return doctor(), nil
+		return diagnostics(args[1:])
 	case "install", "rollback", "uninstall", "update":
 		return manage(action, args[1:])
 	case "serve":
@@ -261,8 +249,23 @@ func main() {
 	if value != nil {
 		if s, ok := value.(string); ok {
 			fmt.Println(s)
-		} else if err = json.NewEncoder(os.Stdout).Encode(value); err != nil {
-			os.Exit(1)
+		} else {
+			encoder := json.NewEncoder(os.Stdout)
+			if st, e := os.Stdout.Stat(); e == nil && st.Mode()&os.ModeCharDevice != 0 && len(os.Args) > 1 {
+				switch os.Args[1] {
+				case "setup":
+					// The wizard already printed a readable summary. Keep JSON
+					// for pipelines and unexpected recovery receipts.
+					if receipt, ok := value.(Object); ok && receipt["executable"] != nil {
+						return
+					}
+				case "doctor":
+					encoder.SetIndent("", "  ")
+				}
+			}
+			if err = encoder.Encode(value); err != nil {
+				os.Exit(1)
+			}
 		}
 	}
 }

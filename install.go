@@ -412,7 +412,12 @@ func install(args []string, m Manifest) (Object, error) {
 			return nil, err
 		}
 	}
-	return Object{"full_access": fullAccessStatus(), "executable": program, "sha256": version, "changes": len(changed), "hosts": requested, "services": services}, nil
+	result := Object{"full_access": fullAccessStatus(), "executable": program, "sha256": version, "changes": len(changed), "hosts": requested, "services": services}
+	paths, _ := clientPaths()
+	if notes := prerequisiteNotes(paths, gitPath()); len(notes) > 0 {
+		result["next_steps"] = notes
+	}
+	return result, nil
 }
 func manage(action string, args []string) (Object, error) {
 	if err := privateDir(dataPath()); err != nil {

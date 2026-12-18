@@ -15,17 +15,23 @@ The Go executable includes the shared [Agent Skill](skills/cross-model/SKILL.md)
 
 ## Install
 
-Use a trusted build for your OS and processor. For a local build from this checkout use Go 1.25 or later. Once built, the executable runs independently of the checkout and compiler.
+Choose the apps where you want to type shortcuts. Install and sign in to the command-line clients you want as reviewers. Their commands are `codex`, `claude` and `agy` (Antigravity). A bare shortcut uses both other clients. If you only have two apps, name the reviewer, for example `*review codex` in Claude Code.
+
+**From a download** — Look for a signed Go ZIP for your platform in [Releases](https://github.com/ParallelPens/parallel-pens/releases). If only Python betas or source archives are listed, use the source instructions below. [Verify the download](docs/go-guide.md#checking-a-download), extract it and open a terminal in the extracted folder. No Go or Python runtime is required.
+
+**From a clone or source ZIP** — Use Go 1.25 or later to build once in the repository root with `go build -trimpath -o parallel-pens .` (Windows: `go build -trimpath -o parallel-pens.exe .`).
+
+**Run the wizard** — On macOS or Linux, run the command below. In Windows PowerShell use `.\parallel-pens.exe setup`.
 
 ```sh
-go build -trimpath -o parallel-pens .
-./parallel-pens doctor
-./parallel-pens install codex claude antigravity --codex-plan --codex-review
+./parallel-pens setup
 ```
 
-Select only the hosts you use. For example, `./parallel-pens install claude` installs just the Claude Code workflow. On macOS and Linux, add `--link` to put the command in `~/.local/bin`. Restart hosts to load their new instructions. The two optional Codex flags configure prompted planning and review services.
+Review the detected clients, select hosts and confirm the changes. The wizard offers optional Codex services, a Unix command link and [Full access trust](#full-access). Press Return at the trust question to leave it off. Type `TRUST` only if you want Full access agents to read scoped files and send potentially billed requests without extra Parallel Pens prompts.
 
-**Switching from the Python beta?** Finish open jobs there first. Add `--migrate` to the install command for a recognized installation. Keep the old checkout and server directories for rollback. Follow the [installation and recovery guide](docs/go-guide.md) for signature checks, upgrades and conflicts.
+Restart the selected hosts and start a fresh chat. Run `./parallel-pens doctor` for local checks or `./parallel-pens doctor --online` to check sign-in and model listings without requesting any model answers. For scripted installs and recovery see the [Go guide](docs/go-guide.md#installation).
+
+**Switching from the Python beta?** Finish open jobs there first. Use `setup --migrate` for a recognized installation. Keep the old checkout and server directories for rollback. Follow the [installation and recovery guide](docs/go-guide.md) for upgrades and conflicts.
 
 ## Try one review
 

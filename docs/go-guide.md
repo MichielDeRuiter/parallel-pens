@@ -8,7 +8,36 @@ This branch uses Go for the runner, installation and testing. See [verified plat
 
 ## Installation
 
+Run `./parallel-pens setup` from a terminal in the extracted folder or `.\parallel-pens.exe setup` in Windows PowerShell. Select host names separated by spaces, type `all`, or accept the detected clients. You can configure a desktop host even if its CLI is missing. That CLI is needed to use the same provider as a reviewer. Existing host choices and trust are kept. Setup can add hosts. To start over, uninstall and run setup again.
+
+The wizard asks about optional Codex services and, on Unix, a command link. Full access trust requires typing `TRUST` on first setup. Review the installation command before applying it. Cancelling at the final question leaves your settings unchanged. Restart the apps and begin fresh chats.
+
+### Checking a download
+
+Choose `darwin` for macOS, `linux` for Linux or `windows` for Windows. Select `arm64` for Apple silicon and other 64-bit Arm devices or `amd64` for 64-bit Intel and AMD machines. GitHub's automatic source ZIPs require a build. Local packages with a `LOCAL-TEST-KEY` use disposable keys and are for testing only.
+
+For a first installation, obtain the publisher's trusted Ed25519 public key separately. With OpenSSL 3 or later, verify the signed checksum list, then compare the SHA-256 of your ZIP against its exact entry. Substitute your archive name in the second command. Stop on any error or mismatch. In PowerShell you can also use `Get-FileHash` to calculate the ZIP digest.
+
+```sh
+openssl pkeyutl -verify -pubin -inkey trusted-public-key.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+openssl dgst -sha256 parallel-pens-darwin-arm64.zip
+```
+
 Use an executable from a trusted source. For a signed download, verify the exact executable before running it. With a previously trusted copy of Parallel Pens, run `parallel-pens verify NEW_BINARY TRUSTED_PUBLIC_KEY_HEX SIGNATURE_FILE`. Supply a separately authenticated 32-byte Ed25519 public key in hex and the publisher's raw 64-byte signature over the finished executable. Verification also returns the SHA-256. A checksum packaged with the executable only detects accidental corruption. Local test builds have no publisher signature.
+
+### Diagnostics
+
+| Command | What it checks |
+| --- | --- |
+| `doctor` | Local clients, Git, managed files, installed executable hash, selected hosts and effective permissions. Runs offline. An absent installation is expected before setup. |
+| `doctor --online` | Verifies that Git launches and checks sign-in and fresh model listings for installed clients. Optionally append `codex`, `claude` or `antigravity` to limit the client check. No model requests. |
+| `doctor --live claude codex --allow-billing` | One potentially billed high-effort synthetic timer plan from Claude's route to Codex. Substitute distinct host and peer names. Checks the peer adapter independently of desktop shortcut recognition. |
+
+Online checks use `codex login status`, `claude auth status --json` and `agy usage --json` in an empty temporary directory. Only the sign-in result is returned. A failed check can mean a client version or connectivity problem. The listing comes from `codex debug models`, `agy models` or the public Claude model page. A listed model may still require account access. A live check uses the usual permissions, sends only a fixed example, and returns a receipt without model text. Never repeat an uncertain delivery automatically.
+
+Run diagnostics inside the host to check its active mode. A normal terminal can report `native` even if a desktop chat has Full access. For `installation.status=attention`, inspect the reported file or permission mismatch before attempting an update. If `pending`, run `update` to complete recovery, then recheck. If a command is missing, install its CLI or make it visible on the host's PATH and restart the app.
+
+### Scripted installation
 
 ```sh
 ./parallel-pens doctor
