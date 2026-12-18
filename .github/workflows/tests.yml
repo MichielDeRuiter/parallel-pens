@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -27,13 +27,19 @@ jobs:
           go-version-file: go.mod
       - run: go mod verify
       - run: go vet ./...
-      - name: Test the standalone executable and offline clients
+      - name: Verify and test a fresh install from the native archive
         shell: bash
         env:
           CGO_ENABLED: '0'
         run: |
-          go build -buildvcs=false -trimpath -o "./parallel-pens$(go env GOEXE)" .
-          ./parallel-pens doctor
+          go run ./cmd/package -local -native
+          exe="parallel-pens$(go env GOEXE)"
+          go run ./cmd/package -native -check "$(cat dist/LOCAL-TEST-KEY.hex)" -extract "$exe"
+          "./$exe" doctor
+          export PENS_TEST_BINARY="$PWD/$exe"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            PENS_TEST_BINARY="$(cygpath -w "$PENS_TEST_BINARY")"
+          fi
           go test -count=1 ./...
       - name: Detect concurrent access errors
         if: runner.os != 'Windows'

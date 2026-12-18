@@ -149,6 +149,13 @@ The optional `penslive` test requires explicit permission for six potentially bi
 
 ## Building release archives
 
-Run `go run ./cmd/package -local -out dist` from the repository root for six archives, raw executable signatures and a signed checksum list. The output directory must be new. The disposable test key is identified by `LOCAL-TEST-KEY.hex`. It establishes no publisher identity.
+Run `go run ./cmd/package -local -out dist` from the repository root for six archives, raw executable signatures and a signed checksum list. The output directory must be new. The disposable test key is identified by `LOCAL-TEST-KEY.hex`. It establishes no publisher identity. For a local smoke test, verify the test set and extract only the native binary to a new path.
+
+```sh
+go run ./cmd/package -out dist -check "$(cat dist/LOCAL-TEST-KEY.hex)" -extract "$PWD/parallel-pens"
+PENS_TEST_BINARY="$PWD/parallel-pens" go test -count=1 ./...
+```
+
+Use `-native` on both package commands to check only the current platform. The offline CI matrix uses the native ZIP on all six targets, including Windows with the `.exe` suffix. It tests setup, both peer workflows with fixtures, opt-in, rollback and removal. `-check` rejects an incorrect key, altered checksum list, changed ZIP or invalid executable signature.
 
 For a publisher build, omit `-local` and supply an Ed25519 PKCS#8 PEM through protected standard input. Authenticate the public key independently. Never commit signing material. Verify the resulting executables and the checksum list using a previously trusted verifier. A cross-build establishes compilation only. Before publishing for each platform, qualify signed downloads, native permissions, upgrade, rollback and real host approvals.
