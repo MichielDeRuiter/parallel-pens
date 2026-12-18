@@ -20,6 +20,7 @@ func isolated(t *testing.T) string {
 	t.Setenv("CODEX_HOME", filepath.Join(dir, ".codex"))
 	t.Setenv("PARALLEL_PENS_MODE", "")
 	t.Setenv("CODEX_PERMISSION_PROFILE", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
 	return dir
 }
 func must(t *testing.T, err error) {

@@ -40,7 +40,8 @@ type Run struct {
 	Command
 	ID, Packet, Hash    string
 	FirstTask, Guidance string
-	Delegated           bool `json:"trusted_full_access,omitempty"`
+	Delegated           bool   `json:"trusted_full_access,omitempty"`
+	DesktopSession      string `json:"desktop_session,omitempty"`
 	Created             time.Time
 	Evidence            Evidence `json:"-"`
 	Auto                map[string]Choice
@@ -51,15 +52,15 @@ type Run struct {
 func prepare(c Command, in Input) (*Run, error) {
 	// The surrounding words guide the local host only. Evidence comes from the scoped input.
 	c.ScopeHint = ""
-	mode := access()
-	if mode == accessBlocked {
+	d := currentAccess()
+	if d.mode == accessBlocked || (d.session != "" && c.Host != "antigravity") {
 		return nil, errBlocked
 	}
 	packet, err := prepareEvidence(&c, in)
 	if err != nil {
 		return nil, err
 	}
-	r := &Run{Delegated: mode == delegated, Command: c, Created: now(), ID: token(), Hash: hash([]byte(packet)), Packet: packet, Auto: in.Auto, Stages: map[string]*Round{}}
+	r := &Run{Delegated: d.mode == delegated, DesktopSession: d.session, Command: c, Created: now(), ID: token(), Hash: hash([]byte(packet)), Packet: packet, Auto: in.Auto, Stages: map[string]*Round{}}
 	if err = decode([]byte(packet), &r.Evidence); err != nil {
 		return nil, err
 	}

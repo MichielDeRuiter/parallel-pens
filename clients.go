@@ -29,10 +29,13 @@ func executable(tool string) (string, error) {
 	if !slices.Contains(hosts, tool) {
 		return "", errors.New("unknown provider")
 	}
-	candidates := []string{filepath.Join(home(), ".local", "bin", name+suffix)}
+	var candidates []string
 	if tool == "codex" && runtime.GOOS == "darwin" {
-		candidates = append([]string{"/Applications/Codex.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"}, candidates...)
+		for _, app := range []string{"Codex", "ChatGPT"} {
+			candidates = append(candidates, "/Applications/"+app+".app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+		}
 	}
+	candidates = append(candidates, filepath.Join(home(), ".local", "bin", name+suffix))
 	for _, p := range candidates {
 		if path, err := exec.LookPath(p); err == nil {
 			return path, nil

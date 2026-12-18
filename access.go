@@ -32,29 +32,46 @@ func trustsFullAccess() bool {
 	return err == nil && string(b) == trustSetting
 }
 
-func access() accessMode {
+type accessDecision struct {
+	mode            accessMode
+	source, session string
+}
+
+func access() accessMode { return currentAccess().mode }
+
+func currentAccess() accessDecision {
 	mode := os.Getenv("PARALLEL_PENS_MODE")
 	profile := os.Getenv("CODEX_PERMISSION_PROFILE")
-	switch mode {
-	case "native":
-		return prompted
-	case "":
-		if profile != ":danger-full-access" {
-			return prompted
+	if mode == "native" {
+		return accessDecision{mode: prompted}
+	}
+	d := accessDecision{mode: accessBlocked}
+	if mode != "" && mode != "full-access" {
+		return d
+	}
+	if profile != "" && profile != ":danger-full-access" {
+		if mode == "" {
+			d.mode = prompted
 		}
-	case "full-access":
-		// A host reporting a narrower profile must not be upgraded by
-		// Parallel Pens' own environment setting.
-		if profile != "" && profile != ":danger-full-access" {
-			return accessBlocked
+		return d
+	}
+	d.source, d.session = antigravityDesktop()
+	if d.source != "" {
+		// Explicit full-access cannot upgrade a restricted or unknown chat.
+		if d.session == "" || profile != "" {
+			if mode == "" && profile == "" && d.source != "unverified" {
+				d.mode = prompted
+			}
+			return d
 		}
-	default:
-		return accessBlocked
+	} else if mode == "" && profile == "" {
+		d.mode = prompted
+		return d
 	}
 	if trustsFullAccess() {
-		return delegated
+		d.mode = delegated
 	}
-	return accessBlocked
+	return d
 }
 
 func displayOnly() bool { return access() == accessBlocked }
@@ -64,11 +81,11 @@ var errBlocked = errors.New("blocked before dispatch: Full access requires local
 // A prepared run must never acquire new authority just because its
 // environment or the installation changed while it was waiting.
 func (r *Run) checkAccess() error {
-	mode := access()
-	if mode != accessBlocked && r.Delegated != (mode == delegated) {
+	d := currentAccess()
+	if d.mode != accessBlocked && (r.Delegated != (d.mode == delegated) || r.DesktopSession != d.session) {
 		return errors.New("run authorization mode changed, check existing receipts before starting a new request")
 	}
-	if mode == accessBlocked {
+	if d.mode == accessBlocked {
 		return errBlocked
 	}
 	return nil

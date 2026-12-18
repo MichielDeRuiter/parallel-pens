@@ -1,8 +1,18 @@
 # Go verification record
 
-Release candidate 0.2.0-rc.2 · 16 December 2026 · Python reference at `624f6b1`
+## First-run checks for 0.2.0-rc.5
 
-## Results
+On 18 December 2026, a disposable Mac installation selected all three hosts and both prompted services. The executable extracted from a test-signed ZIP passed the offline suite. Setup covered cancellation, explicit trust, rollback and uninstall. Online metadata checks found sign-in and compatible model listings for all three CLIs. The optional billed diagnostic was tested with fixtures only.
+
+The previous rc.4 desktop check used Antigravity 2.41.1 on macOS with inherited Turbo, No Project and explicit machine trust. Both standalone shortcuts completed without approval input, with four real replies across Codex and Claude Code. Codex supplied no effective model IDs. The new installer does not enable trust by default. Project overrides were checked using local fixtures.
+
+Clean installs, opt-in, rollback and uninstall passed on Apple silicon, Intel Mac via Rosetta, ARM64 Alpine and emulated x86-64 Debian. Under Rosetta the system Git launcher could not load the ARM-only developer library. The code review fixture passed with the actual Git directory first on PATH for that process. Use the native ARM64 build on Apple silicon. Windows builds were cross-compiled locally.
+
+The verification workflow targets six OS and CPU combinations. Check the actual CI results and signed publisher downloads before distributing a release. Local test signatures establish no publisher identity.
+
+## Earlier results for 0.2.0-rc.2
+
+16 December 2026 · Python reference at `624f6b1`
 
 | Check | Result |
 |---|---|

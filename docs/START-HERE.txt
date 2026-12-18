@@ -1,0 +1,25 @@
+Parallel Pens
+
+First verify this download using the release instructions and an independently
+trusted public key. A LOCAL-TEST-KEY identifies a test build.
+
+1. Sign in to the AI clients you want as reviewers. Their command names are
+   codex, claude and agy (Antigravity). Git is needed for code reviews.
+2. Open a terminal in this extracted folder. Run the setup wizard.
+
+   macOS or Linux      ./parallel-pens setup
+   Windows PowerShell  .\parallel-pens.exe setup
+
+3. Choose the apps where you will type shortcuts. Full access trust is optional.
+   It allows agents to share scoped material and spend credits without extra
+   Parallel Pens prompts. Press Return to leave it off on a new installation.
+4. Restart the selected apps and start a new chat. Describe a task, then type
+   *plan or *review as a separate message. Both other clients are used by
+   default. To use only one, name it, e.g. *review codex in Claude Code.
+
+Replace setup with doctor to check local installation and permissions.
+Use doctor --online for sign-in and model listings without requesting answers.
+For the active chat's permissions, ask that chat to run doctor unchanged.
+
+The wizard prints the installed executable's path. Keep it for updates or
+uninstall. See docs/go-guide.md for troubleshooting and recovery.

@@ -17,7 +17,10 @@ If parsing fails, only use `propose` for an otherwise clear affirmative request.
 
 ## Select the route before preparing a run
 
-Check `doctor` on the installed executable. Use the same mode for the entire run. Codex identifies Full access with `CODEX_PERMISSION_PROFILE=:danger-full-access`. Only when another host explicitly identifies its session as Full access and provides no Codex profile, use `PARALLEL_PENS_MODE=full-access` on every invocation, including `doctor`. Never infer Full access from tool availability, a missing terminal, a pasted command or a failed approval.
+Check `doctor` on the installed executable. Use the same mode for the entire run.
+
+- In **Antigravity Desktop on macOS**, run `doctor` in the unchanged host shell. Its `antigravity_preset` of `global-turbo`, `project-turbo` or `conversation-turbo` together with `active_mode=trusted-full-access` confirms Full access for this chat. This includes inherited Turbo. Keep the environment unchanged throughout. Never set a mode marker here. If the preset is missing or unverified, stop before dispatch.
+- Codex identifies Full access with `CODEX_PERMISSION_PROFILE=:danger-full-access`. For other hosts, only when the host explicitly identifies its session as Full access and provides no Codex profile, use `PARALLEL_PENS_MODE=full-access` on every invocation, including `doctor`. Never infer Full access from tool availability, a missing terminal, a pasted command or a failed approval.
 
 - **`trusted-full-access`** means the user has opted in on this machine. Use the Go CLI directly for all shortcuts, including both max discussions. Do not use `--desktop`, the optional MCP route or additional Parallel Pens confirmation prompts. The user trusts the agent to select scope and send potentially billed calls. Briefly describe the scope and recipients. Keep scope minimal, inspect the frozen material locally, and respect any explicit limits. Separate authorization is still needed for unrelated work.
 - **`native`** uses the prompted workflow below. In a restricted macOS agent shell without a terminal, choose `--desktop` up front for local file reads and CLI transfers. Leave all interaction to the user. If a host is known to run in Full access but the program cannot establish the selected route, stop and report the mismatch.

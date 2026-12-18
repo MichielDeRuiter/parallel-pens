@@ -8,7 +8,36 @@ This branch uses Go for the runner, installation and testing. See [verified plat
 
 ## Installation
 
+Run `./parallel-pens setup` from a terminal in the extracted folder or `.\parallel-pens.exe setup` in Windows PowerShell. Select host names separated by spaces, type `all`, or accept the detected clients. You can configure a desktop host even if its CLI is missing. That CLI is needed to use the same provider as a reviewer. Existing host choices and trust are kept. Setup can add hosts. To start over, uninstall and run setup again.
+
+The wizard asks about optional Codex services and, on Unix, a command link. Full access trust requires typing `TRUST` on first setup. Review the installation command before applying it. Cancelling at the final question leaves your settings unchanged. Restart the apps and begin fresh chats.
+
+### Checking a download
+
+Choose `darwin` for macOS, `linux` for Linux or `windows` for Windows. Select `arm64` for Apple silicon and other 64-bit Arm devices or `amd64` for 64-bit Intel and AMD machines. GitHub's automatic source ZIPs require a build. Local packages with a `LOCAL-TEST-KEY` use disposable keys and are for testing only.
+
+For a first installation, obtain the publisher's trusted Ed25519 public key separately. With OpenSSL 3 or later, verify the signed checksum list, then compare the SHA-256 of your ZIP against its exact entry. Substitute your archive name in the second command. Stop on any error or mismatch. In PowerShell you can also use `Get-FileHash` to calculate the ZIP digest.
+
+```sh
+openssl pkeyutl -verify -pubin -inkey trusted-public-key.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+openssl dgst -sha256 parallel-pens-darwin-arm64.zip
+```
+
 Use an executable from a trusted source. For a signed download, verify the exact executable before running it. With a previously trusted copy of Parallel Pens, run `parallel-pens verify NEW_BINARY TRUSTED_PUBLIC_KEY_HEX SIGNATURE_FILE`. Supply a separately authenticated 32-byte Ed25519 public key in hex and the publisher's raw 64-byte signature over the finished executable. Verification also returns the SHA-256. A checksum packaged with the executable only detects accidental corruption. Local test builds have no publisher signature.
+
+### Diagnostics
+
+| Command | What it checks |
+| --- | --- |
+| `doctor` | Local clients, Git, managed files, installed executable hash, selected hosts and effective permissions. Runs offline. An absent installation is expected before setup. |
+| `doctor --online` | Verifies that Git launches and checks sign-in and fresh model listings for installed clients. Optionally append `codex`, `claude` or `antigravity` to limit the client check. No model requests. |
+| `doctor --live claude codex --allow-billing` | One potentially billed high-effort synthetic timer plan from Claude's route to Codex. Substitute distinct host and peer names. Checks the peer adapter independently of desktop shortcut recognition. |
+
+Online checks use `codex login status`, `claude auth status --json` and `agy usage --json` in an empty temporary directory. Only the sign-in result is returned. A failed check can mean a client version or connectivity problem. The listing comes from `codex debug models`, `agy models` or the public Claude model page. A listed model may still require account access. A live check uses the usual permissions, sends only a fixed example, and returns a receipt without model text. Never repeat an uncertain delivery automatically.
+
+Run diagnostics inside the host to check its active mode. A normal terminal can report `native` even if a desktop chat has Full access. For `installation.status=attention`, inspect the reported file or permission mismatch before attempting an update. If `pending`, run `update` to complete recovery, then recheck. If a command is missing, install its CLI or make it visible on the host's PATH and restart the app.
+
+### Scripted installation
 
 ```sh
 ./parallel-pens doctor
@@ -79,7 +108,13 @@ parallel-pens doctor
 
 This is a standing delegation. The agent may select Git files, send private material and incur charges for requested plans, reviews, discussions and ballots without another Parallel Pens dialog. A process with the same permissions can also act on this trust. Independent human approval is absent. Use prompted mode if you need it. Host and organization restrictions continue to apply.
 
-Codex's `:danger-full-access` profile selects this route automatically. For an explicitly Full access host without a Codex profile, use `PARALLEL_PENS_MODE=full-access` consistently. The marker identifies the route and cannot enable trust on its own. A conflicting restricted profile or unknown mode blocks the request. `doctor` shows both the saved preference (`full_access`) and the effective route (`active_mode`). The trusted workflow uses the CLI from the outset for every stage, including max discussions. Prompted sessions retain native services, terminal and Mac approvals.
+`doctor` shows both the saved preference (`full_access`) and the effective route (`active_mode`). The trusted workflow uses the CLI from the outset for every stage, including max discussions. Prompted sessions retain native services, terminal and Mac approvals.
+
+Codex's `:danger-full-access` profile selects this route automatically. In Antigravity Desktop for macOS, run `doctor` from the agent shell without setting any variables. Parallel Pens checks the active conversation's preset first, then the project settings if applicable, then the user default. Only Turbo with local trust selects `trusted-full-access`. Look for `conversation-turbo`, `project-turbo` or `global-turbo` in `antigravity_preset`. Request Review and Auto keep normal approvals even under a Turbo default.
+
+This check uses the local settings layout observed in Antigravity Desktop 2.41.1 under `~/.gemini`. It reads the current chat's annotation and the necessary settings, without reading transcripts or sending identifiers to peers. It binds a trusted run to that chat and project and rechecks before sending. If the metadata is missing or ambiguous, stop and check the app version and preset. A future format change may require updating the detector.
+
+For other explicitly Full access hosts without a Codex profile, use `PARALLEL_PENS_MODE=full-access` consistently. The marker identifies the route and cannot enable trust on its own. A conflicting restricted profile or unknown mode blocks the request.
 
 The installer manages `~/.parallel-pens/full-access.json` privately. Run `parallel-pens update --disable-full-access` to revoke, or roll back the enabling installation. A rollback restores the previous preference, including trust if undoing revocation. Already dispatched calls cannot be recalled. A pending run cannot gain or lose authorization and continue under a different mode. Check its receipts before making another request. Never switch routes after denial.
 
@@ -107,13 +142,20 @@ The [offline workflow](../.github/workflows/tests.yml) uses Go alone. The last c
 | Client selection | `TestClientsAndUsage`, `TestCatalogRefreshAndChoice`, `TestPublishers`, `TestStaleBenchmarkCache`. | Verify fresh sign-in and endpoint changes using consenting accounts. |
 | Concurrent drafts, discussion and scoring | `TestApprovalAndPartialDelivery`, `TestBallots`, `TestPartialJudgeAndRecovery` and 12 seeded reference scores. | Exercise real host UI approvals separately. |
 | Replay, denial and uncertain delivery | `TestServiceBoundaries`, `TestExpiredPreviewAndDeniedPolicy`, `TestJournalOnRealClientTermination`, `TestRetryOnlyUnsent`. | Check host policy propagation in a fresh session. Full access delegates trust only after explicit opt-in. |
-| Full access | `TestFullAccessPolicy`, `TestUnattendedFullAccess`, `TestTrustedHosts` and `TestRunCannotChangeAuthority` exercise opt-in, local fixture clients, revocation, and blocked mode changes. | Check the effective profile on each host. |
+| Full access | `TestFullAccessPolicy`, `TestUnattendedFullAccess`, `TestTrustedHosts` and `TestRunCannotChangeAuthority` exercise opt-in, local fixture clients, revocation, and blocked mode changes. On macOS, `TestAntigravity*` covers preset precedence, invalid settings and changes before dispatch. | Check the effective profile on each host. |
 | Artifact integrity | `TestReleaseSignature` exercises valid, modified and wrong-key fixtures. | Authenticate release keys and sign each actual release artifact. |
 
 The optional `penslive` test requires explicit permission for six potentially billed high-effort planning or review calls per trial. It uses a fixed synthetic timer question, a new private receipt directory and the real clients. Each host selection invokes its two peers. The harness does not exercise the desktop UI. Never enable that test in CI or repeat an uncertain delivery automatically.
 
 ## Building release archives
 
-Run `go run ./cmd/package -local -out dist` from the repository root for six archives, raw executable signatures and a signed checksum list. The output directory must be new. The disposable test key is identified by `LOCAL-TEST-KEY.hex`. It establishes no publisher identity.
+Run `go run ./cmd/package -local -out dist` from the repository root for six archives, raw executable signatures and a signed checksum list. The output directory must be new. The disposable test key is identified by `LOCAL-TEST-KEY.hex`. It establishes no publisher identity. For a local smoke test, verify the test set and extract only the native binary to a new path.
+
+```sh
+go run ./cmd/package -out dist -check "$(cat dist/LOCAL-TEST-KEY.hex)" -extract "$PWD/parallel-pens"
+PENS_TEST_BINARY="$PWD/parallel-pens" go test -count=1 ./...
+```
+
+Use `-native` on both package commands to check only the current platform. The offline CI matrix uses the native ZIP on all six targets, including Windows with the `.exe` suffix. It tests setup, both peer workflows with fixtures, opt-in, rollback and removal. `-check` rejects an incorrect key, altered checksum list, changed ZIP or invalid executable signature.
 
 For a publisher build, omit `-local` and supply an Ed25519 PKCS#8 PEM through protected standard input. Authenticate the public key independently. Never commit signing material. Verify the resulting executables and the checksum list using a previously trusted verifier. A cross-build establishes compilation only. Before publishing for each platform, qualify signed downloads, native permissions, upgrade, rollback and real host approvals.
